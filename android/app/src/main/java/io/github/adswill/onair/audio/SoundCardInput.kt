@@ -35,7 +35,7 @@ class SoundCardInput(private val ctx: Context, val rate: Int = 48000) {
     @Synchronized fun start(source: Int = MediaRecorder.AudioSource.UNPROCESSED): String {
         if (run) return ""
         thread?.join()   // a stop() that timed out: the old loop must have released its AudioRecord before a new one opens
-        if (!permitted) return "OnAir SDR needs the microphone permission for the sound-card input. Allow it when asked, or in the phone's app settings."
+        if (!permitted) return "DRM Preview needs the microphone permission for the sound-card input. Allow it when asked, or in the phone's app settings."
         if (!RadioNative.loaded) return "The receiver library is missing"
         val fmt = AudioFormat.ENCODING_PCM_FLOAT
         val ch = AudioFormat.CHANNEL_IN_STEREO

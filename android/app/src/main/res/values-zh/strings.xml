@@ -67,7 +67,7 @@
     <string name="update_mirror_address">镜像地址</string>
     <string name="update_check_now">立即检查</string>
     <string name="update_checking">正在检查更新…</string>
-    <string name="update_up_to_date">OnAir SDR 已是最新版本。</string>
+    <string name="update_up_to_date">DRM Preview 已是最新版本。</string>
     <string name="update_banner">有新版本 %1$s。点击下载并安装。</string>
     <string name="update_available">有可用版本 %1$s。</string>
     <string name="update_download">下载（%1$s）</string>
@@ -77,11 +77,11 @@
     <string name="update_cancel">取消</string>
     <string name="update_ready">版本 %1$s 已下载并通过检查（SHA-256 和签名）。</string>
     <string name="update_install">安装</string>
-    <string name="update_install_permission">请在打开的界面中允许 OnAir SDR 安装应用，然后返回并点击安装。</string>
+    <string name="update_install_permission">请在打开的界面中允许 DRM Preview 安装应用，然后返回并点击安装。</string>
     <string name="update_installing">正在等待 Android 安装界面…</string>
     <string name="update_failed">更新失败：%1$s</string>
     <string name="update_via_mirror">通过镜像</string>
-    <string name="about_text">OnAir SDR %1$s。仅接收：不发射任何信号，也不向任何服务器发送数据。解码器与 OnAir SDR 桌面程序相同。</string>
+    <string name="about_text">DRM Preview %1$s。由 PWxDev 维护的非官方修改版，基于 OnAir SDR。</string>
     <string name="search_modes">搜索模式</string>
     <string name="needs_wide_radio">需要比此信号源更宽的电台（%1$s Msps 或更高）</string>
     <string name="results_waiting">正在等待接收机的第一份报告。</string>
@@ -116,7 +116,7 @@
     <string name="state_stopping">正在停止</string>
     <string name="state_receiving">正在接收</string>
     <string name="channel_receiver">接收机</string>
-    <string name="channel_receiver_desc">OnAir SDR 接收时显示，带有停止按钮。</string>
+    <string name="channel_receiver_desc">DRM Preview 接收时显示，带有停止按钮。</string>
     <string name="native_missing">接收库（libonair.so）未能加载：此版本没有解码器。</string>
     <string name="engine_init_failed">引擎启动失败：%1$s</string>
     <string name="engine_call_failed">接收机调用 %1$s 失败：%2$s</string>
@@ -147,7 +147,7 @@
     <string name="cd_step_up">上调一步，%1$s</string>
     <string name="cd_step_down">下调一步，%1$s</string>
     <string name="cd_split_handle">拖动以调整频谱和面板的大小</string>
-    <string name="crash_banner">OnAir SDR 上次意外关闭。点击查看并分享日志。</string>
+    <string name="crash_banner">DRM Preview 上次意外关闭。点击查看并分享日志。</string>
     <string name="favourites">收藏</string>
     <string name="filter_only_capable">仅显示我的电台能运行的模式</string>
     <string name="no_modes_match">没有匹配的模式。清除搜索或筛选条件。</string>
@@ -158,13 +158,13 @@
     <string name="source_synth_short">无需电台</string>
     <string name="usb_not_in_build">直接连接 USB 电台将随下次更新提供；目前 RTL-SDR 可通过 rtl_tcp 驱动应用使用。</string>
     <string name="usb_none">未连接 USB 电台。请用 OTG 转接头插入，然后点击此处。</string>
-    <string name="usb_needs_permission">点击以允许 OnAir SDR 打开</string>
-    <string name="usb_setup_hint">用 OTG 转接头插入电台；Android 会询问一次是否允许 OnAir SDR 打开它。</string>
+    <string name="usb_needs_permission">点击以允许 DRM Preview 打开</string>
+    <string name="usb_setup_hint">用 OTG 转接头插入电台；Android 会询问一次是否允许 DRM Preview 打开它。</string>
     <string name="add_network_radio">添加网络电台…</string>
     <string name="network_kind">类型</string>
     <string name="network_name">名称</string>
     <string name="network_name_hint">屋顶天线</string>
-    <string name="network_privacy">OnAir SDR 只连接你提供的地址，不会向任何服务器发送数据。</string>
+    <string name="network_privacy">DRM Preview 只连接你提供的地址，不会向任何服务器发送数据。</string>
     <string name="discovery_title">在此网络中查找电台</string>
     <string name="discovery_help">列出在你的 Wi-Fi 中自我公布的 rtl_tcp 和 SpyServer 服务器（mDNS）。默认关闭，需手动开启。</string>
     <string name="discovery_searching">正在查找…不自我公布的服务器请按地址添加。</string>
@@ -195,12 +195,12 @@
     <string name="supporters_intro">感谢 Ko-fi 上的支持者。</string>
     <string name="fonts_licence_intro">Inter 和 JetBrains Mono 字体按 SIL 开放字体许可证 1.1 使用：</string>
     <string name="setup_title">设置  (%1$d / %2$d)</string>
-    <string name="setup_welcome">OnAir SDR 是一台接收机：电视、广播、飞机、船舶、卫星等，都在这部手机上解码。</string>
+    <string name="setup_welcome">DRM Preview 是一台接收机：电视、广播、飞机、船舶、卫星等，都在这部手机上解码。</string>
     <string name="setup_privacy">仅接收：不发射任何信号，也不向任何服务器发送数据。无需账号。</string>
     <string name="setup_radio_question">你有什么电台？没有也可以继续：测试信号和 IQ 文件无需任何硬件。</string>
     <string name="setup_network_hint">网络中的 rtl_tcp 服务器或 SpyServer，按其地址</string>
     <string name="setup_permissions">权限</string>
-    <string name="setup_notifications_why">OnAir SDR 在后台接收时 Android 会显示通知，并带有停止按钮。没有通知也能接收。</string>
+    <string name="setup_notifications_why">DRM Preview 在后台接收时 Android 会显示通知，并带有停止按钮。没有通知也能接收。</string>
     <string name="setup_notifications_ok">通知：已允许（或此 Android 版本不需要）。</string>
     <string name="setup_allow_notifications">允许通知</string>
     <string name="setup_usb_permission">USB 电台：每次插入电台时 Android 会询问一次。不需要其他权限。</string>
@@ -210,7 +210,7 @@
     <string name="auto_start">选择模式后立即开始</string>
     <string name="battery_title">在后台保持接收</string>
     <string name="battery_ok">允许在后台运行</string>
-    <string name="battery_hint">Android 可能为省电而中止长时间的解码。点击让 OnAir SDR 保持运行。</string>
+    <string name="battery_hint">Android 可能为省电而中止长时间的解码。点击让 DRM Preview 保持运行。</string>
     <string name="mode_note_desktop">Android 上不可用：这需要桌面程序自己的界面。</string>
     <string name="mode_note_sound">显示信号和节目数据。应用或手机能解码时才会播放音频：DRM xHE-AAC 已内置，CDR 需要 DRA+ 附加组件。</string>
     <string name="mode_note_voice">通话和数据可解码。在设置的编解码器中导入编解码器插件后即可播放语音。</string>
@@ -253,7 +253,7 @@
     <string name="auto_all_radio">所有广播</string>
     <string name="fox_title">测向寻狐</string>
     <string name="fox_why">测向寻狐用于找出隐藏的发射机。带着手机和电台步行或驾车：信号强度会大字显示，离得越近，提示音越高、越快。要把读数标在地图上，此界面打开时需要使用手机的位置信息。位置信息只保留在手机上，不会上传。</string>
-    <string name="fox_denied">OnAir SDR 的定位已关闭。请在手机设置中允许，以使用测向寻狐。</string>
+    <string name="fox_denied">DRM Preview 的定位已关闭。请在手机设置中允许，以使用测向寻狐。</string>
     <string name="fox_start">开始</string>
     <string name="fox_pause">暂停</string>
     <string name="fox_resume">继续</string>
@@ -281,7 +281,7 @@
     <string name="channel_watch_desc">收到你关注列表中的内容时发出简短提醒。你的智能手表也会显示。</string>
     <string name="watch_title">关注提醒</string>
     <string name="watch_send">向我的手表发送提醒</string>
-    <string name="watch_send_help">收到你列表中的内容时，OnAir SDR 会发送通知。与此手机配对的智能手表会显示它，并可打开应用或将提醒静音一小时。开启前为关闭状态。</string>
+    <string name="watch_send_help">收到你列表中的内容时，DRM Preview 会发送通知。与此手机配对的智能手表会显示它，并可打开应用或将提醒静音一小时。开启前为关闭状态。</string>
     <string name="watch_kind_aircraft">飞机（ICAO 或呼号）</string>
     <string name="watch_kind_ship">船舶（MMSI 或名称）</string>
     <string name="watch_kind_ham">业余无线电呼号</string>
@@ -304,7 +304,7 @@
     <string name="watch_open">打开</string>
     <string name="watch_mute_hour">静音 1 小时</string>
     <string name="watch_digest_title">关注列表中还有 %d 项</string>
-    <string name="watch_digest_text">打开 OnAir SDR 查看。</string>
+    <string name="watch_digest_text">打开 DRM Preview 查看。</string>
 
     <!-- pages, rows and menus of 5.3 -->
     <string name="tab_listen">收听</string>

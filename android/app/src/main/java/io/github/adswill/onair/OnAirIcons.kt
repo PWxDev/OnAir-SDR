@@ -26,13 +26,6 @@ object OnAirIcons {
         return b.build()
     }
 
-    /** The OnAir glyph (the launcher icon): a dot with two pairs of arcs. */
-    val Glyph = icon(
-        "onair",
-        "M7.2 7.6A6.6 6.6 0 0 0 7.2 16.4", "M16.8 7.6A6.6 6.6 0 0 1 16.8 16.4",
-        "M4.4 4.8A10.6 10.6 0 0 0 4.4 19.2", "M19.6 4.8A10.6 10.6 0 0 1 19.6 19.2",
-        fills = listOf("M12 12m-2.2 0a2.2 2.2 0 1 1 4.4 0a2.2 2.2 0 1 1 -4.4 0"),
-    )
     val Stop = icon("stop", fills = listOf("M6.5 6.5H17.5V17.5H6.5Z"))
     val Record = icon("record", fills = listOf("M12 12m-6 0a6 6 0 1 1 12 0a6 6 0 1 1 -12 0"))
     val Plus = icon("plus", "M12 5V19", "M5 12H19")

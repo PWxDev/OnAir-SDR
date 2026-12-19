@@ -7,7 +7,7 @@ import java.net.URLDecoder
 import java.util.Locale
 
 /**
- * `onair://tune?freq=...&mode=...`: open the receiver on a frequency, a mode, or both. Parsed without android.net.Uri, so it is
+ * `drmpreview://tune?freq=...&mode=...`: open the receiver on a frequency, a mode, or both. Parsed without android.net.Uri, so it is
  * unit tested on the JVM.
  *
  * freq: `100.5` (MHz when below 100000, else Hz), `100500000`, `100.5M`, `100.5MHz`, `7074k`, `1.09G`, `1090e6`.
@@ -16,7 +16,7 @@ import java.util.Locale
  */
 data class DeepLink(val freqMhz: Double?, val mode: String?, val run: Boolean = false) {
     companion object {
-        const val SCHEME = "onair"
+        const val SCHEME = "drmpreview"
         const val HOST_TUNE = "tune"
 
         fun parse(link: String): DeepLink? {

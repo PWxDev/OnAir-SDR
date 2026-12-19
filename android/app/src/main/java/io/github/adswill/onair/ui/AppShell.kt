@@ -86,7 +86,7 @@ private val topItems = listOf(Dest.RECEIVER to R.string.tab_listen, Dest.MODES t
  * The app shell: four text tabs (along the bottom on phones in portrait, down the side in landscape and on tablets), the back stack, deep
  * links, the error and crash banners, edge-to-edge insets and the first-run guide.
  *
- * @param pendingLink an `onair://` link the activity received (launch or onNewIntent); handled once, then [onLinkHandled].
+ * @param pendingLink an `drmpreview://` link the activity received (launch or onNewIntent); handled once, then [onLinkHandled].
  */
 @Composable
 fun OnAirApp(vm: ReceiverViewModel, pickFile: () -> Unit, pendingLink: String? = null, onLinkHandled: () -> Unit = {}) {

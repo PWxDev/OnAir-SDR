@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +42,6 @@ import io.github.adswill.onair.LocalPalette
 import io.github.adswill.onair.LocalSpacing
 import io.github.adswill.onair.Sans
 import io.github.adswill.onair.Mono
-import io.github.adswill.onair.OnAirIcons
 import io.github.adswill.onair.PanelButton
 import io.github.adswill.onair.R
 import io.github.adswill.onair.TypeScale
@@ -82,8 +79,7 @@ fun AboutContent(
         }
         when (tab) {
             0 -> Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(OnAirIcons.Glyph, contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
-                Text("OnAir SDR", color = p.text, fontFamily = Sans, fontSize = TypeScale.HERO.sp, fontWeight = FontWeight.SemiBold,
+                Text(stringResource(R.string.app_name), color = p.text, fontFamily = Sans, fontSize = TypeScale.HERO.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { heading() })
                 Text(version, color = p.muted, fontFamily = Mono, fontSize = TypeScale.BODY.sp)
                 Spacer(Modifier.height(12.dp))

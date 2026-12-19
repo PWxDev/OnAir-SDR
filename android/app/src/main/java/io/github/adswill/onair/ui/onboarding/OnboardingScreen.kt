@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -92,7 +90,6 @@ fun OnboardingScreen(vm: ReceiverViewModel, pickFile: () -> Unit, onDone: () -> 
 
     Column(modifier.fillMaxSize().background(p.window).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(OnAirIcons.Glyph, contentDescription = null, tint = p.accent, modifier = Modifier.size(28.dp))
             Text(
                 stringResource(R.string.setup_title, step + 1, STEPS), Modifier.padding(start = 10.dp).weight(1f).semantics { heading() },
                 color = p.text, fontFamily = Sans, fontSize = TypeScale.TITLE.sp, fontWeight = FontWeight.SemiBold,

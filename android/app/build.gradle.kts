@@ -49,7 +49,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.adswill.onair"
+        applicationId = "dev.pwx.drmpreview"
         minSdk = 28
         targetSdk = 35
         versionCode = onairVersionCode

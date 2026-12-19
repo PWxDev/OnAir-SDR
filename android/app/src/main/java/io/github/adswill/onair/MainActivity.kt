@@ -31,7 +31,7 @@ import io.github.adswill.onair.usb.AndroidUsbBackend
 /**
  * The only activity: hosts the Compose UI and the system file picker. It owns no receiver state (that is in ReceiverRepository,
  * reached through [ReceiverViewModel]), so a rotation or a re-create changes nothing; the receive session itself lives in
- * ReceiverService and goes on with the screen off. Draws edge to edge; `onair://tune?...` links arrive here (launch or
+ * ReceiverService and goes on with the screen off. Draws edge to edge; `drmpreview://tune?...` links arrive here (launch or
  * onNewIntent, the activity is singleTop) and are handed to the shell once.
  */
 class MainActivity : ComponentActivity() {

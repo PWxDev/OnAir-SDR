@@ -34,12 +34,13 @@ class DeepLinkTest {
     }
 
     @Test fun parseLinks() {
-        val l = DeepLink.parse("onair://tune?freq=100.5M&mode=FM%20broadcast")!!
+        val l = DeepLink.parse("drmpreview://tune?freq=100.5M&mode=FM%20broadcast")!!
         assertEquals(100.5, l.freqMhz!!, 1e-9)
         assertEquals("FM broadcast", l.mode)
-        assertEquals("vor", DeepLink.parse("ONAIR://tune?mode=vor")!!.mode)
-        assertNull(DeepLink.parse("onair://tune"))
-        assertNull(DeepLink.parse("onair://other?freq=1"))
+        assertEquals("vor", DeepLink.parse("DRMPREVIEW://tune?mode=vor")!!.mode)
+        assertNull(DeepLink.parse("onair://tune?mode=vor"))
+        assertNull(DeepLink.parse("drmpreview://tune"))
+        assertNull(DeepLink.parse("drmpreview://other?freq=1"))
         assertNull(DeepLink.parse("https://tune?freq=100"))
     }
 
