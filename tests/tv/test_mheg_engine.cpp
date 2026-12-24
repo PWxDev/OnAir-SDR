@@ -543,6 +543,125 @@ int main() {
         MhegEngine eld(fetchFrom(mLaunchDir));
         eld.start("dir1/a", 0);
         CHECK(eld.scene() == "dir2/page", "Launched dir2/b resolved OriginalValue '/page' to 'dir2/page' (got %s)", eld.scene().c_str());
+
+        // PR #1045 review bounds: frame/step byte budgets, 64 KB text cap, SES separator cap, 16-bit hex IDs
+        // 1) Default stringBytes is 64 KB; renderRaw caps each text op and marks ops past frameBytes missing
+        auto textFileObj = [&](const std::string& g, int num, const char* path, int y) {
+            return cons(2, 29, {ext(g, num), ints2(76, 200, 30), ints2(77, 10, y), refc(path)});
+        };
+        std::map<std::string, std::vector<uint8_t>> mBig;
+        mBig["big.txt"] = std::vector<uint8_t>(100u << 10, 'A');
+        mBig["a"] = mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 5, {transitionTo("s1")})}));
+        mBig["s1"] = mhegEncode(cons(2, 1, {ext("s1", 0), cons(2, 8, {
+            textFileObj("s1", 1, "big.txt", 10),
+            textFileObj("s1", 2, "big.txt", 50),
+            textFileObj("s1", 3, "big.txt", 90),
+        }), ctxInt(51, 4), ints2(52, 720, 576)}));
+        MhegLimits lim;
+        CHECK(lim.stringBytes == (64u << 10), "default stringBytes is 64 KB");
+        lim.frameBytes = 140u << 10; // fits 2 x 64 KB (128 KB), rejects 3rd
+        MhegEngine eBig(fetchFrom(mBig), lim);
+        CHECK(eBig.start("a", 0), "big text app started");
+        MhegRender rBig = eBig.render();
+        CHECK(rBig.ops.size() == 3, "3 text ops rendered (got %zu)", rBig.ops.size());
+        if (rBig.ops.size() == 3) {
+            CHECK(!rBig.ops[0].missing && rBig.ops[0].text.size() == (64u << 10), "op 0 capped to 64 KB (got %zu)", rBig.ops[0].text.size());
+            CHECK(!rBig.ops[1].missing && rBig.ops[1].text.size() == (64u << 10), "op 1 capped to 64 KB (got %zu)", rBig.ops[1].text.size());
+            CHECK(rBig.ops[2].missing && rBig.ops[2].text.empty(), "op 2 marked missing past frameBytes");
+        }
+
+        // 2) GetTextData truncates large file to stringBytes, and LockScreen respects stepBytes
+        std::map<std::string, std::vector<uint8_t>> mGet;
+        mGet["big.txt"] = std::vector<uint8_t>(100u << 10, 'B');
+        mGet["a"] = mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 5, {transitionTo("s1")})}));
+        mGet["s1"] = mhegEncode(cons(2, 1, {ext("s1", 0), cons(2, 8, {
+            textFileObj("s1", 1, "big.txt", 10),
+            textFileObj("s1", 2, "big.txt", 50),
+            strVar(3, "s1", ""),
+        }), cons(2, 5, {
+            cons(2, 163, {integer(1), ind(3)}), // GetTextData(1, var 3)
+            cons(2, 167, {}),                   // LockScreen()
+        }), ctxInt(51, 4), ints2(52, 720, 576)}));
+        MhegLimits limStep;
+        limStep.stepBytes = 100u << 10; // GetTextData takes 64 KB, leaving 36 KB for LockScreen (0 of 2 ops fit)
+        MhegEngine eStep(fetchFrom(mGet), limStep);
+        CHECK(eStep.start("a", 0), "step budget app started");
+        CHECK(eStep.variableText("s1", 3).size() == (64u << 10), "GetTextData truncated to 64 KB (got %zu)", eStep.variableText("s1", 3).size());
+        MhegRender rLock = eStep.render();
+        CHECK(rLock.ops.size() == 2 && rLock.ops[0].missing && rLock.ops[1].missing, "LockScreen respected remaining stepBytes budget");
+
+        // 3) SES accepts 256-byte separator and rejects 257-byte separator (valid pStr/pInt output wrappers)
+        std::string sep256(256, ',');
+        std::string sep257(257, ',');
+        std::map<std::string, std::vector<uint8_t>> mSes;
+        mSes["a"] = mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 8, {
+            resProg(1, "a", "SES"),
+            boolVar(2, "a", false),
+            boolVar(3, "a", true),
+            strVar(4, "a", ""),
+            intVar(5, "a", 0),
+        }), cons(2, 5, {
+            callProg(1, 2, {pStr(octets("hello" + sep256 + "world")), pInt(integer(1)), pStr(octets(sep256)), pStr(ind(4)), pInt(ind(5))}),
+            callProg(1, 3, {pStr(octets("hello" + sep257 + "world")), pInt(integer(1)), pStr(octets(sep257)), pStr(ind(4)), pInt(ind(5))}),
+        })}));
+        MhegEngine eSes(fetchFrom(mSes));
+        CHECK(eSes.start("a", 0), "SES app started");
+        CHECK(eSes.variableText("a", 2) == "true" && eSes.variableText("a", 4) == "hello", "SES accepted 256-byte separator");
+        CHECK(eSes.variableText("a", 3) == "false", "SES rejected 257-byte separator");
+
+        // 4) parseHexPart accepts <=4 hex digits and rejects >4 hex digits in dvb:// service URLs via GSI
+        std::map<std::string, std::vector<uint8_t>> mDvb;
+        mDvb["a"] = mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 8, {
+            resProg(1, "a", "GSI"),
+            boolVar(2, "a", false),
+            boolVar(3, "a", false),
+            intVar(4, "a", 0),
+            intVar(5, "a", 0),
+        }), cons(2, 5, {
+            callProg(1, 2, {pStr(octets("dvb://0001..0001")), pInt(ind(4))}),
+            callProg(1, 3, {pStr(octets("dvb://00001..0001")), pInt(ind(5))}),
+        })}));
+        MhegEngine eDvb(fetchFrom(mDvb));
+        eDvb.setServices({{0x0001, 0x0001, 0x0001, 0x0001, 1}}, 0);
+        CHECK(eDvb.start("a", 0), "dvb hex test app started");
+        CHECK(eDvb.variableText("a", 2) == "true" && eDvb.variableText("a", 4) == "1", "GSI matched 4-hex-digit dvb://0001..0001");
+        CHECK(eDvb.variableText("a", 3) == "true" && eDvb.variableText("a", 5) == "-1", "GSI rejected 5-hex-digit dvb://00001..0001");
+
+        // 5) Default 32 MiB frame budget with 513 x 64 KiB text objects + hidden 0x0 object skipped before budget
+        {
+            std::map<std::string, std::vector<uint8_t>> m513;
+            m513["t64k.txt"] = std::vector<uint8_t>(64u << 10, 'Z');
+            std::vector<MhegNode> items;
+            // Hidden 0x0 object must NOT consume frame budget
+            items.push_back(cons(2, 29, {ext("s1", 1), ints2(76, 0, 0), ints2(77, 0, 0), refc("t64k.txt")}));
+            for (int i = 0; i < 513; i++) {
+                items.push_back(textFileObj("s1", i + 2, "t64k.txt", i % 500));
+            }
+            m513["a"] = mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 5, {transitionTo("s1")})}));
+            m513["s1"] = mhegEncode(cons(2, 1, {ext("s1", 0), cons(2, 8, std::move(items)), ctxInt(51, 4), ints2(52, 720, 576)}));
+            MhegEngine e513(fetchFrom(m513));
+            CHECK(e513.start("a", 0), "513-object app started");
+            MhegRender r513 = e513.render();
+            CHECK(r513.ops.size() == 513, "hidden 0x0 op skipped (got %zu)", r513.ops.size());
+            if (r513.ops.size() == 513) {
+                // Each op also charges its 8-byte ref ("t64k.txt"), so 511 fit and #512 exceeds 32 MiB by 4096 B.
+                CHECK(!r513.ops[510].missing && r513.ops[510].text.size() == (64u << 10), "511th visible 64 KB op fits 32 MB budget");
+                CHECK(r513.ops[511].missing && r513.ops[511].text.empty(), "512th visible 64 KB op marked missing past 32 MB (with ref bytes)");
+                CHECK(r513.ops[512].missing && r513.ops[512].text.empty(), "513th visible 64 KB op marked missing past 32 MB");
+            }
+        }
+
+        // 6) Oversized OctetStringVariable OriginalValue capped at lim.stringBytes (64 KB)
+        {
+            std::string huge(100u << 10, 'Q');
+            std::map<std::string, std::vector<uint8_t>> mOv;
+            mOv["a"] = mhegEncode(cons(2, 0, {ext("a", 0), cons(2, 8, {
+                strVar(1, "a", huge),
+            })}));
+            MhegEngine eOv(fetchFrom(mOv));
+            CHECK(eOv.start("a", 0), "oversized OriginalValue app started");
+            CHECK(eOv.variableText("a", 1).size() == (64u << 10), "OriginalValue OctetString capped at 64 KB (got %zu)", eOv.variableText("a", 1).size());
+        }
     }
     return testSummary("mheg_engine");
 }

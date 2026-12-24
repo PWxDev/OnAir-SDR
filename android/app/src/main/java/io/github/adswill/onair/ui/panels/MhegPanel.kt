@@ -55,6 +55,7 @@ fun MhegOverlay(
 ) {
     val latestOnTap by rememberUpdatedState(onTap)
     val latestOnAnyTap by rememberUpdatedState(onAnyTap)
+    val textMissingLabel = stringResource(R.string.tv_mheg_text_missing)
     Canvas(
         modifier = modifier.pointerInput(frame.width, frame.height) {
             detectTapGestures { pos ->
@@ -77,10 +78,10 @@ fun MhegOverlay(
         canvas.clipRect(ox, oy, ox + frame.width * sc, oy + frame.height * sc)
 
         for (op in mhegVisibleOps(frame)) {
-            val left = ox + op.x * sc
-            val top = oy + op.y * sc
-            val right = ox + (op.x + op.w) * sc
-            val bottom = oy + (op.y + op.h) * sc
+            val left = ox + op.x.toFloat() * sc
+            val top = oy + op.y.toFloat() * sc
+            val right = ox + (op.x.toLong() + op.w.toLong()).toFloat() * sc
+            val bottom = oy + (op.y.toLong() + op.h.toLong()).toFloat() * sc
             when (op.kind) {
                 MhegOpKind.RECT -> {
                     if ((op.fill and 0xFFL) != 0L && op.fill != 0L) {
@@ -130,20 +131,26 @@ fun MhegOverlay(
                     textPaint.textSize = fs
                     if (op.missing) {
                         textPaint.color = 0xFFC8783C.toInt()
-                        canvas.drawText("text not received", left, top - textPaint.fontMetrics.ascent, textPaint)
+                        canvas.drawText(textMissingLabel, left, top - textPaint.fontMetrics.ascent, textPaint)
                     } else if (op.text.isNotEmpty()) {
                         textPaint.color = mhegRgbaToArgb(op.fg)
                         val boxW = (right - left).toInt().coerceAtLeast(1)
+                        val fm = textPaint.fontMetrics
+                        val lineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
                         if (op.wrap) {
                             val align = when (op.hJust) {
                                 2 -> Layout.Alignment.ALIGN_OPPOSITE
                                 3 -> Layout.Alignment.ALIGN_CENTER
                                 else -> Layout.Alignment.ALIGN_NORMAL
                             }
-                            val layout = StaticLayout.Builder.obtain(op.text, 0, op.text.length, textPaint, boxW)
+                            val builder = StaticLayout.Builder.obtain(op.text, 0, op.text.length, textPaint, boxW)
                                 .setAlignment(align)
                                 .setIncludePad(false)
-                                .build()
+                            if (op.vJust != 2 && op.vJust != 3) {
+                                val maxLines = ((bottom - top) / lineH).coerceIn(1f, op.text.length.toFloat()).toInt() + 1
+                                builder.setMaxLines(maxLines)
+                            }
+                            val layout = builder.build()
                             val ty = when (op.vJust) {
                                 2 -> bottom - layout.height
                                 3 -> top + ((bottom - top) - layout.height) * 0.5f
@@ -153,8 +160,6 @@ fun MhegOverlay(
                             layout.draw(canvas)
                         } else {
                             val lines = op.text.split('\n')
-                            val fm = textPaint.fontMetrics
-                            val lineH = fm.descent - fm.ascent
                             val totalH = lineH * lines.size
                             var y = when (op.vJust) {
                                 2 -> bottom - totalH
@@ -162,13 +167,16 @@ fun MhegOverlay(
                                 else -> top
                             }
                             for (line in lines) {
-                                val tw = textPaint.measureText(line)
-                                val x = when (op.hJust) {
-                                    2 -> right - tw
-                                    3 -> left + ((right - left) - tw) * 0.5f
-                                    else -> left
+                                if (y >= bottom) break
+                                if (y + lineH > top) {
+                                    val tw = textPaint.measureText(line)
+                                    val x = when (op.hJust) {
+                                        2 -> right - tw
+                                        3 -> left + ((right - left) - tw) * 0.5f
+                                        else -> left
+                                    }
+                                    canvas.drawText(line, x, y - fm.ascent, textPaint)
                                 }
-                                canvas.drawText(line, x, y - fm.ascent, textPaint)
                                 y += lineH
                             }
                         }
@@ -223,7 +231,13 @@ fun MhegRemoteControls(frame: MhegFrame, onKey: (Int) -> Unit, onClose: () -> Un
             for (d in 0..9) Chip(d.toString()) { onKey(MhegKeys.DIGIT_0 + d) }
         }
         Text(
-            "scene ${frame.scene.ifBlank { "-" }}  |  ${frame.files} files  |  ${frame.events} events  |  ${frame.links} links",
+            stringResource(
+                R.string.tv_mheg_status,
+                frame.scene.ifBlank { "-" },
+                frame.files,
+                frame.events,
+                frame.links,
+            ),
             color = p.muted,
             fontFamily = Mono,
             fontSize = 11.sp,

@@ -73,6 +73,8 @@
     <string name="tv_mheg_ok">OK</string>
     <string name="tv_mheg_back">Back</string>
     <string name="tv_mheg_stop">Stop</string>
+    <string name="tv_mheg_text_missing">text not received</string>
+    <string name="tv_mheg_status">scene %1$s  |  %2$d files  |  %3$d events  |  %4$d links</string>
     <string name="atv_waiting">Waiting for a picture. Start the receiver on an analogue channel; the picture appears once line and field sync lock.</string>
     <string name="atv_honesty">This is the picture OnAir\'s own analogue receiver makes, the same as on the desktop; the sound comes from the receiver too. No codec is involved. A wide analogue channel is heavy for a phone: expect it to get warm and, on slower phones, not keep up.</string>
     <string name="codecs_title">Codecs</string>

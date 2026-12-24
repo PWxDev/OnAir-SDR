@@ -126,8 +126,23 @@ struct Res { Group* g = nullptr; Object* o = nullptr; };
 enum { evContentAvailable = 2, evRunning = 4, evStopped = 5, evUserInput = 6, evTimer = 8, evHighlightOn = 17, evHighlightOff = 18, evSelected = 21, evTestEvent = 23 };
 bool interactible(const Object& o) { return o.active && (o.tag == 26 || o.tag == 28); }   // Hotspot, PushButton
 
+size_t utf8PrefixLen(const char* s, size_t n, size_t maxBytes) {
+    size_t k = std::min(n, maxBytes);
+    if (k == 0) return 0;
+    // Trim any incomplete trailing UTF-8 sequence (works whether truncated here or upstream).
+    size_t back = 0;
+    while (back < 3 && k > back && ((unsigned char)s[k - 1 - back] & 0xC0) == 0x80) back++;
+    if (k > back) {
+        const size_t leadPos = k - 1 - back;
+        const unsigned char lead = (unsigned char)s[leadPos];
+        const size_t need = (lead >= 0xF0 && lead < 0xF5) ? 4 : (lead >= 0xE0 && lead < 0xF0) ? 3 : (lead >= 0xC2 && lead < 0xE0) ? 2 : 1;
+        if (need > 1 && leadPos + need > k) k = leadPos;
+    }
+    return k;
+}
+
 bool parseHexPart(const std::string& s, int& out) {
-    if (s.empty() || s.size() > 8) return false;
+    if (s.empty() || s.size() > 4) return false;
     int v = 0;
     for (char c : s) {
         int d = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? 10 + c - 'a' : (c >= 'A' && c <= 'F') ? 10 + c - 'A' : -1;
@@ -170,6 +185,7 @@ struct MhegEngine::Impl {
     uint64_t now = 0, nextGid = 1;
     bool run = false;
     int actionsLeft = 0, eventsLeft = 0, transLeft = 0;
+    size_t stepBytesLeft = 0;
     uint32_t rng = 12345;
     MhegStats st;
     std::vector<std::string> logv;
@@ -181,19 +197,36 @@ struct MhegEngine::Impl {
     int lockCount = 0;
     mutable bool haveLockedFrame = false;
     mutable MhegRender lockedFrame;
-    mutable std::map<std::string, std::vector<uint8_t>> files;
+    mutable std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>> files;
     mutable std::set<std::string> missingFiles;
 
     void note(const std::string& s) { if (logv.size() < 200) logv.push_back(s); }
 
-    bool getFile(const std::string& path, std::vector<uint8_t>& out) const {
+    bool takeStepBytes(size_t n) {
+        if (n > stepBytesLeft) { note("step byte budget exceeded, stopped"); run = false; return false; }
+        stepBytesLeft -= n;
+        return true;
+    }
+
+    std::shared_ptr<const std::vector<uint8_t>> getFileRef(const std::string& path) const {
         auto it = files.find(path);
-        if (it != files.end()) { out = it->second; return true; }
-        if (!fetch) return false;
+        if (it != files.end()) return it->second;
+        if (!fetch) return nullptr;
         std::vector<uint8_t> d;
-        if (!fetch(path, d) || d.size() > lim.fileBytes) return false;
-        if (files.size() < 256) files[path] = d;
-        out = std::move(d);
+        if (!fetch(path, d) || d.size() > lim.fileBytes) return nullptr;
+        auto sp = std::make_shared<const std::vector<uint8_t>>(std::move(d));
+        if (files.size() < 256) files[path] = sp;
+        return sp;
+    }
+
+    bool fileExists(const std::string& path) const {
+        return files.find(path) != files.end() || getFileRef(path) != nullptr;
+    }
+
+    bool getFile(const std::string& path, std::vector<uint8_t>& out) const {
+        auto sp = getFileRef(path);
+        if (!sp) return false;
+        out = *sp;
         return true;
     }
 
@@ -238,13 +271,17 @@ struct MhegEngine::Impl {
                     if (k.cls == 0 && k.tag == 4) o.text.assign(k.value.begin(), k.value.end());
                     else if (k.cls == 0 && k.tag == 16 && !k.kids.empty()) o.ref.assign(k.kids[0].value.begin(), k.kids[0].value.end());
                 }
-            if (o.text.size() > lim.stringBytes) o.text.resize(lim.stringBytes);
+            if (o.text.size() > lim.stringBytes) o.text.resize(utf8PrefixLen(o.text.data(), o.text.size(), lim.stringBytes));
             if (it.tag >= 15 && it.tag <= 19)
                 if (const MhegNode* ov = kid(it, 67); ov && !ov->kids.empty()) {
                     const MhegNode& k = ov->kids[0];
                     if (k.cls == 0 && k.tag == 2) { o.v.k = Val::Int; o.v.i = berInt(k.value); }
                     else if (k.cls == 0 && k.tag == 1) { o.v.k = Val::Bool; o.v.i = !k.value.empty() && k.value[0]; }
-                    else if (k.cls == 0 && k.tag == 4) { o.v.k = Val::Str; o.v.s.assign(k.value.begin(), k.value.end()); }
+                    else if (k.cls == 0 && k.tag == 4) {
+                        const size_t take = std::min(k.value.size(), lim.stringBytes);
+                        o.v.k = Val::Str;
+                        o.v.s.assign(k.value.begin(), k.value.begin() + (ptrdiff_t)take);
+                    }
                     else if (k.cls == 2 && k.tag == 68 && !k.kids.empty()) {
                         const MhegNode& r = k.kids[0];
                         const std::string& initBase = (scene && app) ? app->id : g->id;
@@ -286,8 +323,7 @@ struct MhegEngine::Impl {
         if ((o.tag != 22 && o.tag != 29) || !o.active || o.ref.empty() || o.contentFired) return;
         std::string p;
         if (!resolveGroupPath(o.ref, baseId(&g), p)) return;
-        std::vector<uint8_t> d;
-        if (getFile(p, d)) {
+        if (fileExists(p)) {
             o.contentFired = true;
             if (q.size() >= lim.queue) { note("event queue full, event dropped"); return; }
             Event e; e.gid = g.gid; e.obj = o.num; e.type = evContentAvailable; e.contentGen = o.contentGen;
@@ -558,9 +594,10 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
                 if (t.o->tag == 16) {
                     if (parseMhegInt(s, i)) { t.o->v.k = Val::Int; t.o->v.i = i; }
                 } else {
-                    if (s.size() > lim.stringBytes) s.resize(lim.stringBytes);
+                    const size_t take = std::min(s.size(), lim.stringBytes);
+                    if (!takeStepBytes(take)) break;
                     t.o->v.k = Val::Str;
-                    t.o->v.s = s;
+                    t.o->v.s.assign(s.data(), take);
                 }
             } else if (nv.tag == 228) {
                 std::string rg; int rn = 0;
@@ -581,7 +618,11 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
         case 118: {   // Append
             if (!K(0) || !K(1)) break;
             Res t = resolve(*K(0), ctx); std::string s;
-            if (t.o && t.o->v.k == Val::Str && getStr(*K(1), ctx, s) && t.o->v.s.size() + s.size() <= lim.stringBytes) t.o->v.s += s;
+            if (t.o && t.o->v.k == Val::Str && getStr(*K(1), ctx, s) &&
+                t.o->v.s.size() <= lim.stringBytes && s.size() <= lim.stringBytes - t.o->v.s.size()) {
+                if (!takeStepBytes(s.size())) break;
+                t.o->v.s += s;
+            }
             break;
         }
         case 210: {   // SetTimer on a group: id, optional {ms}
@@ -597,17 +638,25 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
             Res t = resolve(*K(0), ctx); std::string s;
             if (!t.g || !t.o) break;
             const MhegNode& nc = *K(1);
-            if (getStr(nc, ctx, s)) { if (s.size() > lim.stringBytes) s.resize(lim.stringBytes); t.o->text = s; t.o->ref.clear(); t.o->contentFired = false; t.o->contentGen++; }
+            if (getStr(nc, ctx, s)) {
+                const size_t take = utf8PrefixLen(s.data(), s.size(), lim.stringBytes);
+                if (!takeStepBytes(take)) break;
+                t.o->text.assign(s.data(), take); t.o->ref.clear(); t.o->contentFired = false; t.o->contentGen++;
+            }
             else if (nc.cls == 0 && nc.tag == 16 && !nc.kids.empty()) {
                 const MhegNode& k0 = nc.kids[0];
+                std::string newRef;
                 if (k0.cls == 2 && k0.tag == 69) {
-                    if (k0.constructed && !k0.kids.empty()) t.o->ref.assign(k0.kids[0].value.begin(), k0.kids[0].value.end());
-                    else t.o->ref.assign(k0.value.begin(), k0.value.end());
+                    if (k0.constructed && !k0.kids.empty()) newRef.assign(k0.kids[0].value.begin(), k0.kids[0].value.end());
+                    else newRef.assign(k0.value.begin(), k0.value.end());
                 } else if (getStr(k0, ctx, s)) {
-                    t.o->ref = s;
+                    newRef = std::move(s);
                 } else {
-                    t.o->ref = refName(nc);
+                    newRef = refName(nc);
                 }
+                const size_t take = std::min(newRef.size(), lim.stringBytes);
+                if (!takeStepBytes(take)) break;
+                t.o->ref.assign(newRef.data(), take);
                 t.o->text.clear();
                 t.o->contentFired = false;
                 t.o->contentGen++;
@@ -623,18 +672,34 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
             std::string s = src.o->text;
             if (s.empty() && !src.o->ref.empty()) {
                 std::string p;
-                std::vector<uint8_t> d;
-                if (resolveGroupPath(src.o->ref, baseId(src.g), p) && getFile(p, d)) s.assign(d.begin(), d.end());
+                if (resolveGroupPath(src.o->ref, baseId(src.g), p)) {
+                    if (stepBytesLeft == 0) { note("step byte budget exceeded, stopped"); run = false; break; }
+                    if (auto d = getFileRef(p)) {
+                        const size_t take = std::min(d->size(), lim.stringBytes);
+                        if (take > 0 && !takeStepBytes(take)) break;
+                        s.assign(d->begin(), d->begin() + (ptrdiff_t)take);
+                    }
+                }
+            } else {
+                const size_t take = std::min(s.size(), lim.stringBytes);
+                if (take > 0 && !takeStepBytes(take)) break;
+                if (take < s.size()) s.assign(src.o->text.data(), take);
             }
-            if (s.size() > lim.stringBytes) s.resize(lim.stringBytes);
             out.o->v.k = Val::Str;
             out.o->v.s = std::move(s);
             break;
         }
-        case 167:   // LockScreen: snapshot the last visible frame until matching UnlockScreen
-            if (lockCount == 0) { lockedFrame = renderRaw(); haveLockedFrame = true; }
+        case 167: {   // LockScreen: snapshot the last visible frame until matching UnlockScreen
+            if (lockCount == 0) {
+                size_t used = 0;
+                const size_t budget = std::min(lim.frameBytes, stepBytesLeft);
+                lockedFrame = renderRaw(budget, used);
+                stepBytesLeft -= std::min(used, stepBytesLeft);
+                haveLockedFrame = true;
+            }
             if (lockCount < 1024) lockCount++;
             break;
+        }
         case 224:   // UnlockScreen
             if (lockCount > 0 && --lockCount == 0) haveLockedFrame = false;
             break;
@@ -658,6 +723,7 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
             } else if (v.k == Val::Str) {
                 std::string rhs;
                 if (getStr(*K(2), ctx, rhs)) {
+                    if (!takeStepBytes(rhs.size())) break;
                     const int cmp = v.s.compare(rhs);
                     res = op == 1 ? cmp == 0 : op == 2 ? cmp != 0 : op == 3 ? cmp < 0 : op == 4 ? cmp <= 0 : op == 5 ? cmp > 0 : op == 6 ? cmp >= 0 : false;
                 }
@@ -690,7 +756,16 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
             Res src = resolve(*K(1), ctx);
             if (!src.g || !src.o) break;
             Event e; e.gid = src.g->gid; e.obj = src.o->num; e.type = (int)berInt(K(2)->value);
-            if (K(3)) { int64_t i; bool b; std::string s; if (getIntStrict(*K(3), ctx, i)) { e.dk = 1; e.di = i; } else if (getBool(*K(3), ctx, b)) { e.dk = 3; e.di = b; } else if (getStrStrict(*K(3), ctx, s)) { e.dk = 2; e.ds = s; } }
+            if (K(3)) {
+                int64_t i; bool b; std::string s;
+                if (getIntStrict(*K(3), ctx, i)) { e.dk = 1; e.di = i; }
+                else if (getBool(*K(3), ctx, b)) { e.dk = 3; e.di = b; }
+                else if (getStrStrict(*K(3), ctx, s)) {
+                    const size_t take = std::min(s.size(), lim.stringBytes);
+                    if (!takeStepBytes(take)) break;
+                    e.dk = 2; e.ds.assign(s.data(), take);
+                }
+            }
             if (q.size() < lim.queue) q.push_back(std::move(e));
             break;
         }
@@ -793,7 +868,8 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
                 int64_t startIdx = 0;
                 Res oStr = outVar(3, 17, 227), oPos = outVar(4, 16, 226);
                 if (callStr(params->kids[0], input) && callInt(params->kids[1], startIdx) &&
-                    callStr(params->kids[2], sep) && oStr.o && oPos.o) {
+                    callStr(params->kids[2], sep) && sep.size() <= 256 && oStr.o && oPos.o) {
+                    if (!takeStepBytes(input.size() + sep.size())) break;
                     ok = true;
                     if (input.empty()) {
                         oStr.o->v.k = Val::Str; oStr.o->v.s.clear();
@@ -898,7 +974,12 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
         if (hit) { setFocus(g, hit); post(g, hit, evSelected); }
     }
     MhegRender renderRaw() const {
+        size_t used = 0;
+        return renderRaw(lim.frameBytes, used);
+    }
+    MhegRender renderRaw(size_t frameBudget, size_t& usedBytes) const {
         MhegRender r;
+        usedBytes = 0;
         if (sc) {
             int a, b;
             if (pair2(kid(*sc->objs.at(0).node, 52), a, b) && a > 0 && b > 0 && a <= 4096 && b <= 4096) { r.width = a; r.height = b; }
@@ -912,6 +993,7 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
                 if (o.tag == 20) r.links++;
                 if (o.tag >= 9 && o.tag <= 11) r.programs++;
                 if (!o.active || (o.tag != 22 && o.tag != 25 && o.tag != 29)) continue;
+                if (o.w <= 0 || o.h <= 0) continue;   // hidden 0x0 data objects must not consume visible frame budget
                 MhegDrawOp op;
                 op.object = n; op.x = o.x; op.y = o.y; op.w = o.w; op.h = o.h;
                 if (o.tag == 25) {
@@ -919,20 +1001,67 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
                     if (const MhegNode* lw = kid(*o.node, 82)) op.lineWidth = (int)berInt(lw->value);
                 } else if (o.tag == 29) {
                     op.kind = MhegDrawOp::Text; op.textColour = o.tcol;
-                    op.text = o.text; op.ref = o.ref;
-                    if (op.text.empty() && !o.ref.empty()) {
+                    if (!o.ref.empty()) {
+                        if (o.ref.size() <= frameBudget - usedBytes) {
+                            op.ref = o.ref;
+                            usedBytes += o.ref.size();
+                        } else {
+                            op.missing = true;
+                        }
+                    }
+                    if (!op.missing && !o.text.empty()) {
+                        const size_t take = utf8PrefixLen(o.text.data(), o.text.size(), lim.stringBytes);
+                        if (take <= frameBudget - usedBytes) {
+                            op.text.assign(o.text.data(), take);
+                            usedBytes += take;
+                        } else {
+                            op.missing = true;
+                        }
+                    } else if (!op.missing && !o.ref.empty()) {
                         std::string p;
-                        std::vector<uint8_t> d;
-                        if (resolveGroupPath(o.ref, baseId(g), p) && getFile(p, d)) op.text.assign(d.begin(), d.end()); else op.missing = true;
+                        if (usedBytes < frameBudget && resolveGroupPath(o.ref, baseId(g), p)) {
+                            if (auto d = getFileRef(p)) {
+                                const size_t take = utf8PrefixLen(reinterpret_cast<const char*>(d->data()), d->size(), lim.stringBytes);
+                                if (take <= frameBudget - usedBytes) {
+                                    op.text.assign(d->begin(), d->begin() + (ptrdiff_t)take);
+                                    usedBytes += take;
+                                } else {
+                                    op.missing = true;
+                                }
+                            } else {
+                                op.missing = true;
+                            }
+                        } else {
+                            op.missing = true;
+                        }
                     }
                     if (const MhegNode* j = kid(*o.node, 87)) op.hJust = (int)berInt(j->value);
                     if (const MhegNode* j = kid(*o.node, 88)) op.vJust = (int)berInt(j->value);
                     if (const MhegNode* w = kid(*o.node, 91)) op.wrap = !w->value.empty() && w->value[0];
                     if (const MhegNode* f = kid(*o.node, 43)) { std::string fs(f->value.begin(), f->value.end()); size_t d = fs.find('.'); if (d != std::string::npos) op.fontSize = atoi(fs.c_str() + d + 1); }
                 } else {
-                    op.kind = MhegDrawOp::Bitmap; op.ref = o.ref;
+                    op.kind = MhegDrawOp::Bitmap;
                     std::string p;
-                    if (!o.ref.empty() && (!resolveGroupPath(o.ref, baseId(g), p) || !getFile(p, op.image))) op.missing = true;
+                    if (!o.ref.empty()) {
+                        if (o.ref.size() <= frameBudget - usedBytes) {
+                            op.ref = o.ref;
+                            usedBytes += o.ref.size();
+                        } else {
+                            op.missing = true;
+                        }
+                    }
+                    if (!op.missing && !o.ref.empty()) {
+                        if (usedBytes < frameBudget && resolveGroupPath(o.ref, baseId(g), p)) {
+                            if (auto d = getFileRef(p); d && d->size() <= frameBudget - usedBytes) {
+                                op.image = *d;
+                                usedBytes += d->size();
+                            } else {
+                                op.missing = true;
+                            }
+                        } else {
+                            op.missing = true;
+                        }
+                    }
                 }
                 r.ops.push_back(std::move(op));
             }
@@ -941,7 +1070,7 @@ bool getInt(const MhegNode& n, Group* ctx, int64_t& out) {
     }
     void step(uint64_t t) {
         now = t;
-        actionsLeft = lim.actionsPerStep; eventsLeft = lim.eventsPerStep; transLeft = lim.transitionsPerStep;
+        actionsLeft = lim.actionsPerStep; eventsLeft = lim.eventsPerStep; transLeft = lim.transitionsPerStep; stepBytesLeft = lim.stepBytes;
         if (!run) return;
         checkAllPendingContent();
         for (Group* g : {app.get(), sc.get()}) {
@@ -983,7 +1112,7 @@ bool MhegEngine::start(const std::string& entry, uint64_t nowMs) {
     if (!g) return false;
     s.app = std::move(g);
     s.run = true;
-    s.actionsLeft = s.lim.actionsPerStep; s.eventsLeft = s.lim.eventsPerStep; s.transLeft = s.lim.transitionsPerStep;
+    s.actionsLeft = s.lim.actionsPerStep; s.eventsLeft = s.lim.eventsPerStep; s.transLeft = s.lim.transitionsPerStep; s.stepBytesLeft = s.lim.stepBytes;
     s.startGroup(*s.app);
     step(nowMs);
     return true;

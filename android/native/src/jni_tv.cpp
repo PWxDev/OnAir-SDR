@@ -82,6 +82,29 @@ std::string esc(const std::string& s) {
     }
     return o;
 }
+size_t utf8PrefixLen(const char* s, size_t n, size_t maxBytes) {
+    size_t k = std::min(n, maxBytes);
+    if (k == 0) return 0;
+    size_t back = 0;
+    while (back < 3 && k > back && ((unsigned char)s[k - 1 - back] & 0xC0) == 0x80) back++;
+    if (k > back) {
+        const size_t leadPos = k - 1 - back;
+        const unsigned char lead = (unsigned char)s[leadPos];
+        const size_t need = (lead >= 0xF0 && lead < 0xF5) ? 4 : (lead >= 0xE0 && lead < 0xF0) ? 3 : (lead >= 0xC2 && lead < 0xE0) ? 2 : 1;
+        if (need > 1 && leadPos + need > k) k = leadPos;
+    }
+    return k;
+}
+size_t jsonEscapedLen(const char* s, size_t n) {
+    size_t total = 2; // quotes
+    for (size_t i = 0; i < n; i++) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c == '"' || c == '\\') total += 2;
+        else if (c < 0x20) total += 6;
+        else total += 1;
+    }
+    return total;
+}
 std::string q(const std::string& s) { return "\"" + esc(s) + "\""; }
 std::string num(double v) { char b[32]; snprintf(b, sizeof b, "%.6g", v); return b; }
 
@@ -267,6 +290,9 @@ std::string mhegRenderJson() {
     o += ",\"fw\":" + std::to_string(r.focusW);
     o += ",\"fh\":" + std::to_string(r.focusH);
     o += ",\"ops\":[";
+    constexpr size_t kMaxFrameBytes = 32u << 20;
+    constexpr size_t kMaxTextBytes = 64u << 10;
+    size_t frameUsed = 0;
     bool first = true;
     for (const auto& op : r.ops) {
         if (op.w <= 0 || op.h <= 0) continue;   // skip 0x0 hidden data-buffer objects
@@ -285,21 +311,42 @@ std::string mhegRenderJson() {
             o += ",\"lw\":" + std::to_string(op.lineWidth);
         } else if (op.kind == MhegDrawOp::Bitmap) {
             std::string key;
+            bool missing = op.missing;
             if (!op.image.empty()) {
-                key = std::to_string(op.object) + ":" + op.ref + ":" + std::to_string(mhegHash(op.image));
-                gMheg.renderedImages[key] = op.image;
+                std::string candKey = std::to_string(op.object) + ":" + op.ref + ":" + std::to_string(mhegHash(op.image));
+                const size_t keyLen = jsonEscapedLen(candKey.data(), candKey.size());
+                if (op.image.size() <= kMaxFrameBytes - frameUsed &&
+                    keyLen <= kMaxFrameBytes - frameUsed - op.image.size()) {
+                    frameUsed += op.image.size() + keyLen;
+                    key = std::move(candKey);
+                    gMheg.renderedImages[key] = op.image;
+                } else {
+                    missing = true;
+                }
             }
             o += ",\"key\":" + q(key);
-            o += ",\"missing\":" + std::string(op.missing ? "true" : "false");
+            o += ",\"missing\":" + std::string(missing ? "true" : "false");
         } else {
+            bool missing = op.missing;
+            std::string text;
+            if (!missing && !op.text.empty()) {
+                const size_t take = utf8PrefixLen(op.text.data(), op.text.size(), kMaxTextBytes);
+                const size_t escLen = jsonEscapedLen(op.text.data(), take);
+                if (escLen <= kMaxFrameBytes - frameUsed) {
+                    text.assign(op.text.data(), take);
+                    frameUsed += escLen;
+                } else {
+                    missing = true;
+                }
+            }
             o += ",\"bg\":" + std::to_string((unsigned long long)op.background);
             o += ",\"fg\":" + std::to_string((unsigned long long)op.textColour);
             o += ",\"fs\":" + std::to_string(op.fontSize);
             o += ",\"hj\":" + std::to_string(op.hJust);
             o += ",\"vj\":" + std::to_string(op.vJust);
             o += ",\"wrap\":" + std::string(op.wrap ? "true" : "false");
-            o += ",\"missing\":" + std::string(op.missing ? "true" : "false");
-            o += ",\"text\":" + q(op.text);
+            o += ",\"missing\":" + std::string(missing ? "true" : "false");
+            o += ",\"text\":" + q(text);
         }
         o += '}';
     }

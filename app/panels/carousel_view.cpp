@@ -378,7 +378,7 @@ void redButton(App& a, int activeSid, const std::vector<int>* pids) {
     }
     // draw with cached textures: temporarily move them into the per-op vector, then back
     for (size_t i = 0; i < r.ops.size(); i++)
-        if (r.ops[i].kind == dect2::MhegDrawOp::Bitmap) {
+        if (r.ops[i].kind == dect2::MhegDrawOp::Bitmap && !r.ops[i].missing && !r.ops[i].image.empty()) {
             auto it = L.img.find(r.ops[i].ref);
             if (it != L.img.end()) { imgs[i] = std::move(it->second.tex); imgSizes[i] = {it->second.w, it->second.h}; }
         }

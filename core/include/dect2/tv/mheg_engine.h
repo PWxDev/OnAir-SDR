@@ -26,8 +26,10 @@ struct MhegLimits {
     int actionsPerStep = 50000;     // elementary actions run in one step()
     size_t queue = 4096;            // pending events; more are dropped
     size_t objects = 4000;          // objects of one group
-    size_t stringBytes = 512u << 10; // a text or octet string variable
+    size_t stringBytes = 64u << 10; // a text or octet string variable
     size_t fileBytes = 4u << 20;    // one carousel file
+    size_t frameBytes = 32u << 20;  // total text and bitmap bytes in one rendered frame
+    size_t stepBytes = 64u << 20;   // total bytes copied or rendered in one step()
     int transitionsPerStep = 8;     // scene changes in one step()
 };
 
