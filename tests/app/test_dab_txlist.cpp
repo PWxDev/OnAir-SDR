@@ -96,6 +96,52 @@ int main() {
         check(!resolve(lists, air, 0x10BC, 21, 3), "an unknown MainId: nothing");
         check(key(0x10BC, 19, 3) != key(0x10BC, 3, 19) && key(0xFFFF, 69, 23) != key(0xFFFE, 69, 23), "keys keep the three ids apart");
     }
+    // ---- grouping co-located transmitters on the Map tab (#1072)
+    {
+        std::vector<MapPin> pins = {
+            {0, 50.1000, 8.6000, 202.928, 35.f, false, false, true, "Feldberg"},   // strong historical
+            {1, 50.1002, 8.6001, 178.352, 10.f, true,  false, true, "Feldberg"},   // weaker live
+            {2, 50.1000, 8.6000, 222.064, 25.f, true,  false, false, "Ensemble C"},// stronger live -> must win primaryRow!
+            {3, 52.5200, 13.4050, 178.352, 18.f, false, false, true, "Alex"},
+            {4, 50.1000, 8.6000, 178.352, 8.f,  false, true,  false, "Approx"},    // co-located approx merges so no overlapping label
+            {5, 48.1000, 11.5000, 202.928, 12.f, false, true,  false, "OnlyApprox"},
+        };
+        const auto cl = clusterMapPins(pins);
+        check(cl.size() == 3, "three clusters: Feldberg (4 rows, 3 ch), Alex (1 ch), OnlyApprox (1 approx ch)");
+        if (cl.size() == 3) {
+            check(cl[0].rows.size() == 4 && cl[0].channels == std::vector<size_t>{1, 0, 2} && cl[0].anyLive && !cl[0].approx && cl[0].primaryRow == 2 && cl[0].labelName == "Feldberg",
+                  "multi-channel tower grouped, strongest live beats weaker live even after stronger historical, exact beats approx");
+            check(cl[0].rows[0] == 1 && cl[0].rows[1] == 4 && cl[0].rows[2] == 0 && cl[0].rows[3] == 2,
+                  "members sorted by kHz with live rows first");
+            check(cl[1].rows.size() == 1 && cl[1].channels.size() == 1 && cl[1].labelName == "Alex", "distant tower stays separate");
+            check(cl[2].rows.size() == 1 && cl[2].approx, "all-approx cluster keeps approx flag");
+        }
+    }
+    {
+        const std::vector<MapPin> pins = {
+            {8, 50.0, 8.0, 202.928, 42.f, false, false, true, "Tower"},
+            {2, 50.0, 8.0, 202.9281, 10.f, true, false, false, "Live"},
+            {6, 50.0, 8.0, 202.928, 15.f, true, false, false, "Live"},
+        };
+        const auto cl = clusterMapPins(pins);
+        check(cl.size() == 1 && cl[0].channels == std::vector<size_t>{6} && cl[0].primaryRow == 6 &&
+              cl[0].rows == std::vector<size_t>{6, 2, 8} && cl[0].labelName == "Tower",
+              "same channel tunes directly, live rows take priority and retain the known site name");
+    }
+    {
+        check(clusterMapPins({}).empty(), "no located sites");
+        const std::vector<MapPin> pins = {
+            {0, 50.0005, 8.0005, 178.352, 5.f, false, true, false, "OldEns"},
+            {1, 50.0000, 8.0000, 202.928, 25.f, true, false, false, "LiveEns"},
+        };
+        const auto cl = clusterMapPins(pins);
+        check(cl.size() == 1 && cl[0].primaryRow == 1 && cl[0].labelName == "LiveEns", "unnamed site follows the live ensemble");
+        check(cl.size() == 1 && !cl[0].approx && cl[0].positionRow == 1 && cl[0].lat == 50 && cl[0].lon == 8,
+              "an exact site replaces the earlier approximate position");
+        const auto rev = clusterMapPins({pins[1], pins[0]});
+        check(rev.size() == 1 && rev[0].positionRow == 1 && rev[0].labelName == "LiveEns", "exact position first");
+        check(clusterMapPins(pins, 0.0001).size() == 2, "locations outside tolerance stay separate");
+    }
     if (!fails) printf("dab transmitter lists: ok\n");
     return fails ? 1 : 0;
 }
