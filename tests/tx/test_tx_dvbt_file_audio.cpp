@@ -15,6 +15,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 }
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -281,21 +282,26 @@ int main() {
         const int64_t kMask33 = (1LL << 33) - 1;
         const int64_t kStep90 = 67500LL;   // 3 packets with PCRs at pkt 0 (t=0) and pkt 2 (t=0.5s) -> D = 0.75s = 67500 ticks
         for (const Case& c : cases) {
+            uint8_t pa[188] = {}, pes[24] = {};
+            if (c.pos < 6 || c.pos >= (int)sizeof(pa) || sizeof(pa) - c.pos > sizeof(pes)) {
+                CHECK(false, "%s: invalid PES offset %d", c.name, c.pos);
+                continue;
+            }
+            const size_t pesBytes = sizeof(pa) - c.pos;
             const TmpPath shortTs = tmpPath("onair_tx_dvbt_pts14_722.ts");
             FILE* sf = fopen(shortTs, "wb");
             CHECK(sf != nullptr, "open %s", c.name);
             if (!sf) continue;
             uint8_t p0[188] = {}; p0[0] = 0x47; p0[1] = 0x01; p0[2] = 0x00; p0[3] = 0x20; p0[4] = 183; p0[5] = 0x10; putPcr(p0 + 6, 27000000LL);
-            uint8_t pa[188] = {}; pa[0] = 0x47; pa[1] = 0x41; pa[2] = 0x01; pa[3] = 0x30; pa[4] = (uint8_t)(c.pos - 5); pa[5] = 0x00;
-            std::memset(pa + 6, 0xFF, (size_t)(c.pos - 6));
-            uint8_t pes[24] = {};
+            pa[0] = 0x47; pa[1] = 0x41; pa[2] = 0x01; pa[3] = 0x30; pa[4] = (uint8_t)(c.pos - 5); pa[5] = 0x00;
+            std::fill(pa + 6, pa + c.pos, 0xFF);
             pes[0] = 0x00; pes[1] = 0x00; pes[2] = 0x01; pes[3] = 0xC0; pes[4] = 0x00; pes[5] = 0x12;
             pes[6] = 0x80; pes[7] = (uint8_t)(c.fl << 6); pes[8] = (uint8_t)c.hlen;
             putStamp(pes + 9, c.pts0, c.fl == 3 ? 0x30 : 0x20);
             if (c.fl == 3) putStamp(pes + 14, c.dts0, 0x10);
             pes[14] = (c.fl == 3) ? pes[14] : 0xAA;
             pes[15] = (c.fl == 3) ? pes[15] : 0x55;
-            std::memcpy(pa + c.pos, pes, (size_t)(188 - c.pos));
+            std::copy_n(pes, pesBytes, pa + c.pos);
             uint8_t p1[188] = {}; p1[0] = 0x47; p1[1] = 0x01; p1[2] = 0x00; p1[3] = 0x20; p1[4] = 183; p1[5] = 0x10; putPcr(p1 + 6, 27000000LL + 13500000LL);
             fwrite(p0, 1, 188, sf); fwrite(pa, 1, 188, sf); fwrite(p1, 1, 188, sf);
             fclose(sf);
@@ -315,7 +321,7 @@ int main() {
                     if (pid == 0x101 && (outPk[1] & 0x40)) {
                         const int pos = 5 + outPk[4];
                         if (!c.expectPts) {
-                            if (std::memcmp(outPk + c.pos, pa + c.pos, (size_t)(188 - c.pos)) != 0) payloadOk = false;
+                            if (std::memcmp(outPk + c.pos, pa + c.pos, pesBytes) != 0) payloadOk = false;
                             seenPts.push_back(c.pts0);
                         } else {
                             seenPts.push_back(readStamp(outPk + pos + 9));
