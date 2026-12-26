@@ -194,7 +194,9 @@ private:
     void expireConfig(double t) {
         if (hasPush_ && (t < tPush_ || t - tPush_ > 300.0)) reset();
         if (hasPush_ && t < tPush_) { cfgC_ = cfgD_ = -1; calSeen_ = 0; }
-        if ((cfgC_ >= 0 || cfgD_ >= 0) && (t < cfgT_ || t - cfgT_ > 300.0)) { cfgC_ = cfgD_ = -1; calSeen_ = 0; }
+        // A repeated serial half cannot extend the lifetime of its missing partner.
+        if (cfgC_ >= 0 && t - cfgCT_ > 300.0) { cfgC_ = -1; calSeen_ = 0; }
+        if (cfgD_ >= 0 && t - cfgDT_ > 300.0) { cfgD_ = -1; calSeen_ = 0; }
         for (int i = 0; i < 9; i++) {
             if ((calSeen_ & (1 << i)) && (t < calSubT_[i] || t - calSubT_[i] > 300.0)) calSeen_ &= ~(1 << i);
         }
@@ -205,7 +207,7 @@ private:
     float cal_[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}; int calSeen_ = 0;
     // 5.2 (#379): the date comes in config sub-frame 0xF (ddmmyy as decimal digits, get_cfg() in mp3h1mod.c); without it the time of day is put on today's date
     int dateY_ = 0, dateM_ = 0, dateD_ = 0;
-    double cfgT_ = 0, calSubT_[9] = {}, tPush_ = 0;
+    double cfgCT_ = 0, cfgDT_ = 0, calSubT_[9] = {}, tPush_ = 0;
     // on air: the preamble 1001... and then AA BF 35 Manchester coded, MSB first (Manchester: 1 -> 10, 0 -> 01 or the inverse)
     void step(int s, float v, bool soft, std::vector<SondeFix>& out) {
         if (!run_) {
@@ -247,14 +249,13 @@ private:
         if (sub == 0xC) {
             const int v = (int)rd32le(f + 44 + ofs);
             if (cfgC_ >= 0 && v != cfgC_) { cfgD_ = -1; calSeen_ = 0; }
-            cfgC_ = v;
+            cfgC_ = v; cfgCT_ = tPush_;
         }
         if (sub == 0xD) {
             const int v = (int)rd32le(f + 44 + ofs);
             if (cfgD_ >= 0 && v != cfgD_) { cfgC_ = -1; calSeen_ = 0; }
-            cfgD_ = v;
+            cfgD_ = v; cfgDT_ = tPush_;
         }
-        if (sub == 0xC || sub == 0xD) cfgT_ = tPush_;
         if (sub == 0xF) {
             uint32_t c = rd32le(f + 44 + ofs);
             const int y = (int)(c % 100) + 2000; c /= 100; const int mo = (int)(c % 100); c /= 100; const int dd = (int)c;

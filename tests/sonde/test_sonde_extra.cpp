@@ -215,7 +215,7 @@ static void mrzAdcPtuFallback() {
         sendP(0xC, 333u, 400.0);   // >300 s later: old D=222 and cal 6..8 expired
         CHECK(outP.back().serial.empty() && !outP.back().hasHumidity);
 
-        // Serial change (C or D) clears cached calibration and holds back frames until both C and D confirm the new sonde
+        // Serial change (C or D) clears cached calibration and emits frames without an ID until both halves are known
         sendP(0xD, 444u, 401.0);
         for (int sub = 6; sub < 9; sub++) { uint32_t w = 0; std::memcpy(&w, &cal[sub], 4); sendP(sub, w, 402.0 + sub); }
         CHECK(outP.back().serial == "MRZ-333-444" && outP.back().hasHumidity);
@@ -223,10 +223,35 @@ static void mrzAdcPtuFallback() {
         sendP(0xC, 555u, 412.0);   // C changed -> clears D & cal, emits empty-serial CRC-ok frame to keep receiver channel alive
         CHECK(outP.size() == nBeforeSwitch + 1 && outP.back().serial.empty() && !outP.back().hasHumidity);
         // Even if waiting >30 s for new D, valid frames keep emitting with empty serial so SondeReceiver does not release the channel
+        sendP(0x9, 0u, 422.0);
+        sendP(0xA, 0u, 432.0);
         sendP(0x9, 0u, 445.0);
-        CHECK(outP.size() == nBeforeSwitch + 2 && outP.back().serial.empty() && !outP.back().hasHumidity);
+        CHECK(outP.size() == nBeforeSwitch + 4 && outP.back().serial.empty() && !outP.back().hasHumidity);
         sendP(0xD, 666u, 447.0);   // new D arrives -> confirmed new serial, old calibration cleared
-        CHECK(outP.size() == nBeforeSwitch + 3 && outP.back().serial == "MRZ-555-666" && !outP.back().hasHumidity);
+        CHECK(outP.size() == nBeforeSwitch + 5 && outP.back().serial == "MRZ-555-666" && !outP.back().hasHumidity);
+
+        // Refresh just one serial half. The other expires independently, invalidating even recent calibration.
+        for (int fresh : {0xC, 0xD}) {
+            dPartial = makeMrzDecoder();
+            outP.clear();
+            sendP(0xC, 111u, 0.0);
+            sendP(0xD, 222u, 0.0);
+            for (int tm = 10; tm <= 280; tm += 10) {
+                sendP(fresh, fresh == 0xC ? 111u : 222u, tm);
+                sendP(0xA, 0, tm + 1);
+            }
+            for (int sub = 6; sub < 9; sub++) {
+                uint32_t w = 0;
+                std::memcpy(&w, &cal[sub], 4);
+                sendP(sub, w, 285.0 + sub);
+            }
+            sendP(0x9, 0, 300.0);
+            CHECK(outP.back().serial == "MRZ-111-222" && outP.back().hasHumidity);
+            sendP(0xA, 0, 301.0);
+            CHECK(outP.back().serial.empty() && !outP.back().hasHumidity);
+            sendP(fresh == 0xC ? 0xD : 0xC, 333u, 302.0);
+            CHECK(outP.back().serial == (fresh == 0xC ? "MRZ-111-333" : "MRZ-333-222"));
+        }
 
         // Time rewind after an ordinary frame clears serial and calibration even if t > old calT_
         auto dRewind = makeMrzDecoder();
