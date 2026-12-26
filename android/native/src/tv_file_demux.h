@@ -18,6 +18,7 @@ public:
         subtitles.feedTs(pkt);
     }
     dect2::TsSnapshot snapshot() const { return services_.snapshot(); }
+    auto carouselFiles(size_t maxBytes) const { return services_.carouselFiles(maxBytes); }
     void reset() {
         services_.reset();
         subtitles.setStream(-1, 0, 0);   // discard selection and queued pages on close or PLP change

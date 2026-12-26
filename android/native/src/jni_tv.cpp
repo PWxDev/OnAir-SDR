@@ -28,8 +28,8 @@
 #include "dect2/tv/dvbsub.h"
 #include "dect2/tv/playback.h"
 #include "dect2/tv/ts.h"
-#include "jni_radio.h"
 #include "tv_file_demux.h"
+#include "jni_radio.h"
 
 using namespace dect2;
 
