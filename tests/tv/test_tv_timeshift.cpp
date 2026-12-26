@@ -195,7 +195,8 @@ int main() {
             CHECK(src.open("fd:" + fd) && src.end() == 5000 && src.read(201, p, 1) == 1 && idOf(p) == 201, "picked descriptor");
             CHECK(src.open("/proc/self/fd/" + fd) && src.read(0, p, 1) == 1 && idOf(p) == 0, "picker path");
             src.close();
-            CHECK(fseek(picked, 0, SEEK_SET) == 0 && fgetc(picked) == 0x47, "picker still owns descriptor");
+            CHECK(pread(fileno(picked), p, sizeof p, 0) == sizeof p && p[0] == 0x47 && idOf(p) == 0,
+                  "picker still owns descriptor");
             fclose(picked);
         }
         int ends[2];
