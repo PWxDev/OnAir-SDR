@@ -4,9 +4,9 @@
 // iMet-1/4, iMet-54, MRZ and iMS-100: frame layouts, FEC, CRC and sync on symbol streams in both polarities, with bit errors, and the iMet AFSK through the channel's tone
 // detector with noise. Simulated signals only.
 #include "dect2/sonde/sonde_bits.h"
+#include <bit>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <ctime>
 #include <random>
 #include <string>
@@ -98,7 +98,7 @@ static std::vector<uint8_t> mrzSymbolsFromFrame(const uint8_t f[51]) {
 }
 static void mrzAdcPtuFallback() {
     auto put32 = [](uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); };
-    auto putf32 = [&](uint8_t* p, float fv) { uint32_t u = 0; std::memcpy(&u, &fv, 4); put32(p, u); };
+    const auto word = [](float value) { return std::bit_cast<uint32_t>(value); };
     // Realistic calibration words: NTC + ADC_T (0..5) and HIH-4000 ADC_H (6..8); C_adcH=1200 contributes ~5% RH to distinguish it from A_adcH
     const float cal[9] = {
         0.02f, 3450.0f, 0.0f,       // calA, calB, calC
@@ -142,8 +142,7 @@ static void mrzAdcPtuFallback() {
         // Send sub-frames 0..8 with both T16 and H16 invalid
         double tm = 1.0;
         for (int sub = 0; sub < 9; sub++) {
-            uint32_t w = 0; std::memcpy(&w, &cal[sub], 4);
-            sendSub(sub, w, true, true, rawAdcT, rawAdcH, tm);
+            sendSub(sub, word(cal[sub]), true, true, rawAdcT, rawAdcH, tm);
             tm += 1.0;
         }
         CHECK(out.size() == 9);
@@ -175,20 +174,15 @@ static void mrzAdcPtuFallback() {
         CHECK(out.size() == 14 && out.back().hasHumidity && near(out.back().humidity, t.humidity, 0.01));
 
         // Non-finite calibration word (+INFINITY on calA or NAN on B_adcH) is rejected and clears the valid bit
-        uint32_t infW = 0, nanW = 0;
-        const float infF = INFINITY, nanF = NAN;
-        std::memcpy(&infW, &infF, 4); std::memcpy(&nanW, &nanF, 4);
-        sendSub(0, infW, true, true, rawAdcT, rawAdcH, tm + 6.0);
+        sendSub(0, word(INFINITY), true, true, rawAdcT, rawAdcH, tm + 6.0);
         CHECK(out.size() == 15 && !out.back().hasTemp && !out.back().hasHumidity);
         sendSub(0xA, 0, true, true, rawAdcT, rawAdcH, tm + 6.5);   // different frame number (MRZ deduplicates identical consecutive frame#)
-        uint32_t cal0W = 0; std::memcpy(&cal0W, &cal[0], 4);
-        sendSub(0, cal0W, true, true, rawAdcT, rawAdcH, tm + 7.0);   // restore valid calA
+        sendSub(0, word(cal[0]), true, true, rawAdcT, rawAdcH, tm + 7.0);   // restore valid calA
         CHECK(out.size() == 17 && out.back().hasTemp && out.back().hasHumidity);
-        sendSub(7, nanW, true, true, rawAdcT, rawAdcH, tm + 8.0);
+        sendSub(7, word(NAN), true, true, rawAdcT, rawAdcH, tm + 8.0);
         CHECK(out.size() == 18 && out.back().hasTemp && !out.back().hasHumidity);
         sendSub(0xA, 0, true, true, rawAdcT, rawAdcH, tm + 8.5);
-        uint32_t cal7W = 0; std::memcpy(&cal7W, &cal[7], 4);
-        sendSub(7, cal7W, true, true, rawAdcT, rawAdcH, tm + 9.0);   // restore valid B_adcH
+        sendSub(7, word(cal[7]), true, true, rawAdcT, rawAdcH, tm + 9.0);   // restore valid B_adcH
         CHECK(out.size() == 20 && out.back().hasHumidity && near(out.back().humidity, targetRh, 0.1));
 
         // Calibration-only 5-minute timeout clears cached calibration even without serial C/D
@@ -210,14 +204,14 @@ static void mrzAdcPtuFallback() {
             dPartial->push(sym.data(), sym.size(), tNow, outP);
         };
         sendP(0xD, 222u, 1.0);
-        for (int sub = 6; sub < 9; sub++) { uint32_t w = 0; std::memcpy(&w, &cal[sub], 4); sendP(sub, w, 2.0 + sub); }
+        for (int sub = 6; sub < 9; sub++) sendP(sub, word(cal[sub]), 2.0 + sub);
         CHECK(!outP.empty() && outP.back().hasHumidity);
         sendP(0xC, 333u, 400.0);   // >300 s later: old D=222 and cal 6..8 expired
         CHECK(outP.back().serial.empty() && !outP.back().hasHumidity);
 
         // Serial change (C or D) clears cached calibration and emits frames without an ID until both halves are known
         sendP(0xD, 444u, 401.0);
-        for (int sub = 6; sub < 9; sub++) { uint32_t w = 0; std::memcpy(&w, &cal[sub], 4); sendP(sub, w, 402.0 + sub); }
+        for (int sub = 6; sub < 9; sub++) sendP(sub, word(cal[sub]), 402.0 + sub);
         CHECK(outP.back().serial == "MRZ-333-444" && outP.back().hasHumidity);
         const size_t nBeforeSwitch = outP.size();
         sendP(0xC, 555u, 412.0);   // C changed -> clears D & cal, emits empty-serial CRC-ok frame to keep receiver channel alive
@@ -240,11 +234,7 @@ static void mrzAdcPtuFallback() {
                 sendP(fresh, fresh == 0xC ? 111u : 222u, tm);
                 sendP(0xA, 0, tm + 1);
             }
-            for (int sub = 6; sub < 9; sub++) {
-                uint32_t w = 0;
-                std::memcpy(&w, &cal[sub], 4);
-                sendP(sub, w, 285.0 + sub);
-            }
+            for (int sub = 6; sub < 9; sub++) sendP(sub, word(cal[sub]), 285.0 + sub);
             sendP(0x9, 0, 300.0);
             CHECK(outP.back().serial == "MRZ-111-222" && outP.back().hasHumidity);
             sendP(0xA, 0, 301.0);
@@ -268,7 +258,7 @@ static void mrzAdcPtuFallback() {
             dRewind->push(sym.data(), sym.size(), tNow, outR);
         };
         sendR(0xD, 444u, 0.0);
-        for (int sub = 6; sub < 9; sub++) { uint32_t w = 0; std::memcpy(&w, &cal[sub], 4); sendR(sub, w, 1.0 + sub); }
+        for (int sub = 6; sub < 9; sub++) sendR(sub, word(cal[sub]), 1.0 + sub);
         sendR(0xA, 0u, 100.0);     // ordinary frame advances tPush_ to 100
         sendR(0xC, 777u, 50.0);    // rewind 100 -> 50 clears D=444 and cal 6..8
         CHECK(!outR.empty() && outR.back().serial.empty() && !outR.back().hasHumidity);
@@ -286,14 +276,12 @@ static void mrzAdcPtuFallback() {
             f[3 + crcLen] = (uint8_t)(c & 255); f[4 + crcLen] = (uint8_t)(c >> 8);
             return mrzSymbolsFromFrame(f);
         };
-        uint32_t w6 = 0, w7 = 0, w8 = 0;
-        std::memcpy(&w6, &cal[6], 4); std::memcpy(&w7, &cal[7], 4); std::memcpy(&w8, &cal[8], 4);
-        const auto s6 = makeSym(6, w6);
+        const auto s6 = makeSym(6, word(cal[6]));
         dCut->push(s6.data(), 53 * 16 - 1, 100.0, outCut);   // 1 symbol short of completing sub-frame 6
         CHECK(outCut.empty());
-        const auto s7 = makeSym(7, w7);
+        const auto s7 = makeSym(7, word(cal[7]));
         dCut->push(s7.data(), s7.size(), 10.0, outCut);      // rewind discards incomplete sub-frame 6
-        const auto s8 = makeSym(8, w8);
+        const auto s8 = makeSym(8, word(cal[8]));
         dCut->push(s8.data(), s8.size(), 11.0, outCut);
         CHECK(!outCut.empty() && !outCut.back().hasHumidity);
 
@@ -309,8 +297,7 @@ static void mrzAdcPtuFallback() {
         // Unrelated temperature sub-frame 0 arriving repeatedly must NOT extend humidity sub-frames 6..8 past 300 s
         auto dExp = makeMrzDecoder();
         std::vector<SondeFix> outExp;
-        uint32_t w0 = 0; std::memcpy(&w0, &cal[0], 4);
-        const auto s0 = makeSym(0, w0), sC = makeSym(0xC, 111u), sD = makeSym(0xD, 222u), sA = makeSym(0xA, 0u);
+        const auto s0 = makeSym(0, word(cal[0])), sC = makeSym(0xC, 111u), sD = makeSym(0xD, 222u), sA = makeSym(0xA, 0u);
         dExp->push(sC.data(), sC.size(), 1.0, outExp);
         dExp->push(sD.data(), sD.size(), 2.0, outExp);
         dExp->push(s6.data(), s6.size(), 3.0, outExp);
@@ -341,13 +328,9 @@ static void mrzAdcPtuFallback() {
             const auto sym = mrzSymbolsFromFrame(f);
             d2->push(sym.data(), sym.size(), 1.0 + sub, out2);
         };
-        for (int sub = 6; sub < 9; sub++) {
-            uint32_t w = 0; std::memcpy(&w, &cal[sub], 4);
-            sendSub2(sub, w);
-        }
+        for (int sub = 6; sub < 9; sub++) sendSub2(sub, word(cal[sub]));
         CHECK(out2.size() == 3 && out2.back().hasTemp && out2.back().hasHumidity && near(out2.back().humidity, targetRh, 0.1));
     }
-    (void)putf32;
 }
 
 // 5.2 (#379): config sub-frame 0xF carries the date (ddmmyy); a fix after it is dated from the frame, not put on today's date
