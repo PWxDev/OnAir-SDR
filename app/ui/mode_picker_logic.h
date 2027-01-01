@@ -318,7 +318,7 @@ inline Fit fit(const Radio& r, const ModeNeed& n) {
 // ---- title / subtitle visibility in the mode list and large window (#744) ----
 enum RowText { RowBoth = 0, RowTitleOnly = 1, RowSubOnly = 2 };
 inline constexpr const char* kRowTextPref = "modeRowText";
-inline int clampRowText(long v) { return v == RowTitleOnly || v == RowSubOnly ? static_cast<int>(v) : RowBoth; }
+constexpr int clampRowText(long v) { return v == RowTitleOnly || v == RowSubOnly ? static_cast<int>(v) : RowBoth; }
 
 // Title, one complete subtitle line and the badge strip. Use the grid's
 // spacing here, before the corresponding ImGui style is pushed.

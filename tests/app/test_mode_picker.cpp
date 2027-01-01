@@ -77,8 +77,12 @@ int main() {
     for (int g = 0; g < modegroups::kCount; g++) check((g >= modegroups::Receivers && g <= modegroups::Interference) || g == modegroups::CustomModes || tagsOfGroup(g) != 0, "every group but the tools and Custom has a tag");
     check((tagsOfGroup(modegroups::WeatherSatsLow) & TSatellite) && (tagsOfGroup(modegroups::WeatherSatsHigh) & TWeather) && (tagsOfGroup(modegroups::Science) & TWeather), "weather satellites are under both chips");
     // row text visibility (#744)
-    check(clampRowText(RowBoth) == RowBoth && clampRowText(RowTitleOnly) == RowTitleOnly && clampRowText(RowSubOnly) == RowSubOnly, "rowText valid values");
-    check(clampRowText(-1) == RowBoth && clampRowText(99) == RowBoth, "rowText clamps invalid values to Both");
+    static_assert(clampRowText(0) == RowBoth);
+    static_assert(clampRowText(1) == RowTitleOnly);
+    static_assert(clampRowText(2) == RowSubOnly);
+    static_assert(clampRowText(-1) == RowBoth);
+    static_assert(clampRowText(3) == RowBoth);
+    static_assert(clampRowText(99) == RowBoth);
     const auto both = rowLabels(RowBoth, "FM", "Broadcast", "Full description");
     check(both.title && both.subtitle && std::string(both.subtitle) == "Broadcast", "both uses the short subtitle first");
     const auto title = rowLabels(RowTitleOnly, "FM", "Broadcast", nullptr);

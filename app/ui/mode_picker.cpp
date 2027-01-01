@@ -12,6 +12,7 @@
 #include "scale.h"
 #include <cfloat>
 #include <cstring>
+#include <string_view>
 #include "input_map.h"
 #include "ui_drive.h"
 #include "icons.h"
@@ -43,35 +44,39 @@ struct State {
 State S;
 bool gDevKeepQuery = false;   // the DECT2_MODEPICK test hook sets the search text before the window opens
 
-std::string trimTo(const char* s, float maxW, ImFont* font = nullptr) {
-    if (!s || maxW <= 0) return {};
+std::string trimTo(std::string_view text, float maxW, ImFont* font = nullptr) {
+    if (text.empty() || maxW <= 0) return {};
     if (!font) font = ImGui::GetFont();
     const float size = ImGui::GetFontSize();
-    if (font->CalcTextSizeA(size, FLT_MAX, 0.f, s).x <= maxW) return s;
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    if (font->CalcTextSizeA(size, FLT_MAX, 0.f, begin, end).x <= maxW) return std::string(text);
     const float dots = font->CalcTextSizeA(size, FLT_MAX, 0.f, "..").x;
     if (dots > maxW) return {};
-    const char* end = s;
+    const char* cut = begin;
     // ImGui stops at a UTF-8 character boundary, using the font that will draw the row.
-    font->CalcTextSizeA(size, maxW - dots, 0.f, s, nullptr, &end);
-    return std::string(s, end) + "..";
+    font->CalcTextSizeA(size, maxW - dots, 0.f, begin, end, &cut);
+    return std::string(begin, cut) + "..";
 }
 
 // Keep full lines above the badge strip. Fit the final line with the same
 // UTF-8-aware truncation as a compact row.
-void drawDescription(ImDrawList* dl, ImVec2 pos, ImU32 colour, const char* text, float width, float bottom) {
+void drawDescription(ImDrawList* dl, ImVec2 pos, ImU32 colour, std::string_view text, float width, float bottom) {
+    if (text.empty() || width <= 0) return;
     ImFont* font = ImGui::GetFont();
     const float size = ImGui::GetFontSize();
-    const char* end = text + std::strlen(text);
-    while (text < end && pos.y + size <= bottom) {
+    const char* line = text.data();
+    const char* end = line + text.size();
+    while (line < end && pos.y + size <= bottom) {
         if (pos.y + 2 * size > bottom) {
-            dl->AddText(pos, colour, trimTo(text, width).c_str());
+            dl->AddText(pos, colour, trimTo(std::string_view(line, end), width).c_str());
             break;
         }
-        const char* next = font->CalcWordWrapPosition(size, text, end, width);
-        if (next <= text || (next < end && ((unsigned char)*next & 0xc0) == 0x80)) break;
-        dl->AddText(pos, colour, text, next);
-        text = next;
-        while (text < end && (*text == ' ' || *text == '\t')) ++text;
+        const char* next = font->CalcWordWrapPosition(size, line, end, width);
+        if (next <= line || (next < end && ((unsigned char)*next & 0xc0) == 0x80)) break;
+        dl->AddText(pos, colour, line, next);
+        line = next;
+        while (line < end && (*line == ' ' || *line == '\t')) ++line;
         pos.y += size;
     }
 }
@@ -753,7 +758,7 @@ void modePicker(App& a) {
     if (shownFlat >= 0 && shownFlat < (int)flat.size()) {
         const ModeDef& m = kModes[flat[shownFlat]];
         const std::string line = std::string(m.name) + ": " + (m.tip ? m.tip : "");
-        ImGui::TextUnformatted(trimTo(line.c_str(), ImGui::GetContentRegionAvail().x).c_str());
+        ImGui::TextUnformatted(trimTo(line, ImGui::GetContentRegionAvail().x).c_str());
     } else ImGui::TextDisabled("%d %s", (int)flat.size(), tr("modes shown"));
     ImGui::EndPopup();
 }
