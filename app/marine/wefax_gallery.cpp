@@ -6,7 +6,6 @@
 #include "app.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/png.h"
-#include <cstring>
 #include "wefax_gallery.h"
 #include "wefax_chart_edit.h"
 #include "platform/platform.h"
@@ -201,11 +200,8 @@ void clearPreview() {
 // PNG decoder limits the total pixel count, including for tall weather charts.
 bool decodeChart(const std::string& raw, int& w, int& h, std::vector<uint32_t>& px) {
     std::vector<uint8_t> bytes;
-    if (!decodePng(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), w, h, bytes)
-        || w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
-    px.resize((size_t)w * h);
-    std::memcpy(px.data(), bytes.data(), bytes.size());
-    return true;
+    return decodePng(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), w, h, bytes)
+        && wefaxgal::chartPixels(w, h, bytes, px);
 }
 
 void loadBig(const std::string& base) {

@@ -3,10 +3,14 @@
 
 #pragma once
 #include "dect2/common/incognito.h"
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <span>
 #include <string>
+#include <vector>
 #if defined(_WIN32)
 #include <windows.h>
 #elif !defined(__EMSCRIPTEN__)
@@ -21,6 +25,19 @@
 #endif
 
 namespace wefaxgal {
+
+// A decoded chart must contain exactly one RGBA8 pixel per texture cell.
+// Bound the dimensions before multiplying, and preserve the decoder's byte order.
+inline bool chartPixels(int w, int h, std::span<const uint8_t> rgba, std::vector<uint32_t>& pixels) {
+    if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
+    const size_t count = static_cast<size_t>(w) * h;
+    if (rgba.size() != count * sizeof(uint32_t)) return false;
+    pixels.resize(count);
+    const auto src = std::as_bytes(rgba);
+    const auto dst = std::as_writable_bytes(std::span(pixels));
+    std::copy(src.begin(), src.end(), dst.begin());
+    return true;
+}
 
 // A short, non-blocking gallery write lock. A crashed process releases the
 // lock automatically. Its private staging directory cannot block a later edit.

@@ -12,6 +12,20 @@ static std::string readBytes(const fs::path& path) {
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
+static bool checkChartPixels() {
+    const uint8_t rgba[] = {0, 1, 2, 255, 3, 4, 5, 128};
+    std::vector<uint32_t> pixels;
+    if (!wefaxgal::chartPixels(2, 1, rgba, pixels) || pixels.size() != 2) return false;
+    const auto bytes = std::as_bytes(std::span(pixels));
+    const auto expected = std::as_bytes(std::span(rgba));
+    if (!std::equal(bytes.begin(), bytes.end(), expected.begin(), expected.end())) return false;
+    const auto before = pixels;
+    if (wefaxgal::chartPixels(2, 1, std::span(rgba).first(7), pixels)) return false;
+    if (wefaxgal::chartPixels(1, 1, std::span(rgba).first(5), pixels)) return false;
+    if (wefaxgal::chartPixels(0, 1, {}, pixels) || wefaxgal::chartPixels(1, -1, {}, pixels)) return false;
+    return pixels == before;
+}
+
 static bool exercise(const fs::path& dir) {
     const auto target = dir / "chart.png";
     const std::string original("original\0bytes", 14);
@@ -53,6 +67,7 @@ static bool exercise(const fs::path& dir) {
 }
 
 int main() {
+    if (!checkChartPixels()) return 1;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto dir = fs::temp_directory_path() / ("wefax-edit-test-" + std::to_string(stamp));
     if (!fs::create_directory(dir)) return 1;
