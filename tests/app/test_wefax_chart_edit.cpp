@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "../../app/marine/wefax_chart_edit.h"
+#include <algorithm>
 #include <iterator>
 
 namespace fs = std::filesystem;
@@ -13,17 +14,24 @@ static std::string readBytes(const fs::path& path) {
 }
 
 static bool checkChartPixels() {
-    const uint8_t rgba[] = {0, 1, 2, 255, 3, 4, 5, 128};
-    std::vector<uint32_t> pixels;
-    if (!wefaxgal::chartPixels(2, 1, rgba, pixels) || pixels.size() != 2) return false;
-    const auto bytes = std::as_bytes(std::span(pixels));
-    const auto expected = std::as_bytes(std::span(rgba));
-    if (!std::equal(bytes.begin(), bytes.end(), expected.begin(), expected.end())) return false;
-    const auto before = pixels;
-    if (wefaxgal::chartPixels(2, 1, std::span(rgba).first(7), pixels)) return false;
-    if (wefaxgal::chartPixels(1, 1, std::span(rgba).first(5), pixels)) return false;
-    if (wefaxgal::chartPixels(0, 1, {}, pixels) || wefaxgal::chartPixels(1, -1, {}, pixels)) return false;
-    return pixels == before;
+    struct Case { int width, height; size_t bytes; bool valid; };
+    constexpr Case cases[] = {
+        {2, 1, 8, true}, {2, 1, 7, false}, {1, 1, 5, false},
+        {0, 1, 0, false}, {1, -1, 0, false},
+        {8192, 1, 8192 * 4, true}, {8193, 1, 8193 * 4, false},
+        {1, 8192, 8192 * 4, true}, {1, 8193, 8193 * 4, false},
+    };
+    const std::vector<uint32_t> original{0x12345678u};
+    return std::all_of(std::begin(cases), std::end(cases), [&](const Case& c) {
+        std::vector<uint8_t> rgba(c.bytes);
+        for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = static_cast<uint8_t>(i);
+        auto pixels = original;
+        if (wefaxgal::chartPixels(c.width, c.height, rgba, pixels) != c.valid) return false;
+        if (!c.valid) return pixels == original;
+        const auto bytes = std::as_bytes(std::span(pixels));
+        const auto expected = std::as_bytes(std::span(rgba));
+        return std::equal(bytes.begin(), bytes.end(), expected.begin(), expected.end());
+    });
 }
 
 static bool exercise(const fs::path& dir) {
