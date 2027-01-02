@@ -142,6 +142,33 @@ int main() {
         check(rev.size() == 1 && rev[0].positionRow == 1 && rev[0].labelName == "LiveEns", "exact position first");
         check(clusterMapPins(pins, 0.0001).size() == 2, "locations outside tolerance stay separate");
     }
+    {
+        const MapPin oldSite{0, 50.0001, 8.0001, 178.352, 40.f, false, false, true, "Old tower"};
+        const MapPin ref{1, 50.0002, 8.0002, 202.928, 10.f, true, true, false, "Live reference"};
+        const MapPin liveSite{2, 50.0003, 8.0003, 211.648, 12.f, true, false, true, "Live tower"};
+        MapPin unnamedSite = liveSite;
+        unnamedSite.namedSite = false; unnamedSite.labelName = "Current ensemble";
+        const auto separate = clusterMapPins({ref, oldSite, unnamedSite});
+        check(separate.size() == 1 && separate[0].positionRow == 2 && !separate[0].namedSite &&
+              separate[0].labelName == unnamedSite.labelName, "do not borrow a tower name from different coordinates");
+        MapPin strong = ref;
+        strong.rowIndex = 3; strong.levelDb = 30.f; strong.labelName = "Strong";
+        const auto refs = clusterMapPins({ref, strong});
+        check(refs.size() == 1 && refs[0].positionRow == 3 && refs[0].labelName == "Strong", "prefer stronger live reference");
+        strong.labelName.clear();
+        const auto unnamed = clusterMapPins({strong, ref});
+        check(unnamed.size() == 1 && unnamed[0].labelName == ref.labelName, "keep a live name if the strongest has none");
+        for (bool reverse : {false, true}) {
+            const auto mix = reverse ? clusterMapPins({ref, oldSite}) : clusterMapPins({oldSite, ref});
+            check(mix.size() == 1 && mix[0].anyLive && mix[0].approx && mix[0].positionRow == 1 &&
+                  mix[0].lat == ref.lat && !mix[0].namedSite && mix[0].labelName == ref.labelName,
+                  "only live reference: ring at the reference, no line to the historical site");
+            const auto exact = reverse ? clusterMapPins({liveSite, ref, oldSite}) : clusterMapPins({oldSite, ref, liveSite});
+            check(exact.size() == 1 && exact[0].anyLive && !exact[0].approx && exact[0].positionRow == 2 &&
+                  exact[0].lat == liveSite.lat && exact[0].labelName == liveSite.labelName,
+                  "live exact site supplies the line endpoint and name");
+        }
+    }
     if (!fails) printf("dab transmitter lists: ok\n");
     return fails ? 1 : 0;
 }

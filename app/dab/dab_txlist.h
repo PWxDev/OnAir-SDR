@@ -232,7 +232,7 @@ struct MapCluster {
     double lat = 0, lon = 0;
     float maxLevelDb = -1e9f;
     float primaryLevelDb = -1e9f;
-    bool anyLive = false, approx = true;   // approx is true only when every transmitter in the cluster is approximate
+    bool anyLive = false, approx = true;   // precision belongs to the displayed position
     bool namedSite = false;
     size_t primaryRow = 0, positionRow = 0;
     std::string labelName;
@@ -258,30 +258,46 @@ inline std::vector<MapCluster> clusterMapPins(const std::vector<MapPin>& pins, d
         if (hit == out.size()) {
             MapCluster c;
             c.lat = p.lat; c.lon = p.lon; c.maxLevelDb = p.levelDb; c.primaryLevelDb = p.levelDb;
-            c.anyLive = p.live; c.approx = p.approx;
-            c.namedSite = p.namedSite; c.primaryRow = p.rowIndex; c.labelName = p.labelName;
+            c.anyLive = p.live;
+            c.primaryRow = p.rowIndex;
             out.push_back(std::move(c));
             members.push_back({{&p, khz}});
         } else {
             MapCluster& c = out[hit];
             const bool better = (p.live != c.anyLive) ? p.live : (p.levelDb > c.primaryLevelDb);
             if (p.live) c.anyLive = true;
-            if (!p.approx) c.approx = false;
             if (p.levelDb > c.maxLevelDb) c.maxLevelDb = p.levelDb;
             if (better) { c.primaryRow = p.rowIndex; c.primaryLevelDb = p.levelDb; }
-            if (!p.labelName.empty() && (c.labelName.empty() || (!c.namedSite && (p.namedSite || better)))) {
-                c.namedSite = p.namedSite;
-                c.labelName = p.labelName;
-            }
             members[hit].push_back({&p, khz});
         }
     }
     for (size_t i = 0; i < out.size(); i++) {
         auto& ms = members[i];
-        // Keep the grouping anchor stable during collection. Draw at a known position
-        // when the first row was only the MainId reference point.
+        // Prefer a live position, then an exact one. A historical tower must
+        // not turn a live MainId reference into a confirmed reception line.
         const MapPin* pos = ms.front().pin;
-        for (const auto& m : ms) if (!m.pin->approx) { pos = m.pin; break; }
+        for (const auto& m : ms) {
+            if (m.pin->live != out[i].anyLive) continue;
+            if (pos->live != m.pin->live || (pos->approx && !m.pin->approx) ||
+                (pos->approx == m.pin->approx && m.pin->levelDb > pos->levelDb)) pos = m.pin;
+        }
+        out[i].approx = pos->approx;
+        // A site name belongs to its coordinates, not the grouping anchor.
+        const MapPin* label = pos;
+        if (!pos->approx && !pos->namedSite) {
+            const auto named = std::find_if(ms.begin(), ms.end(), [pos](const Member& m) {
+                return m.pin->namedSite && m.pin->lat == pos->lat && m.pin->lon == pos->lon;
+            });
+            if (named != ms.end()) label = named->pin;
+        }
+        out[i].namedSite = label->namedSite;
+        out[i].labelName = label->labelName;
+        if (out[i].labelName.empty()) {
+            const auto other = std::find_if(ms.begin(), ms.end(), [pos](const Member& m) {
+                return m.pin->live == pos->live && !m.pin->namedSite && !m.pin->labelName.empty();
+            });
+            if (other != ms.end()) out[i].labelName = other->pin->labelName;
+        }
         out[i].lat = pos->lat;
         out[i].lon = pos->lon;
         out[i].positionRow = pos->rowIndex;
