@@ -21,6 +21,7 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
+#include <signal.h>
 #endif
 #endif
 
@@ -38,6 +39,21 @@ inline bool chartPixels(int w, int h, std::span<const uint8_t> rgba, std::vector
     std::copy(src.begin(), src.end(), dst.begin());
     return true;
 }
+
+#if defined(__linux__) && defined(F_SETLEASE) && defined(F_SETSIG)
+// After exchange, an editor may still have the old chart open for writing.
+// Probe the displaced inode in our private staging directory before checking
+// its bytes. Keep the recovery file if the filesystem cannot rule this out.
+inline bool noPendingWriter(const std::filesystem::path& previous) {
+    const int fd = open(previous.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return false;
+    // Use the normally ignored urgent notification instead of SIGIO. The
+    // lease lasts only for this probe and never covers the public chart path.
+    const bool idle = fcntl(fd, F_SETSIG, SIGURG) == 0 && fcntl(fd, F_SETLEASE, F_RDLCK) == 0;
+    close(fd);
+    return idle;
+}
+#endif
 
 // A short, non-blocking gallery write lock. A crashed process releases the
 // lock automatically. Its private staging directory cannot block a later edit.

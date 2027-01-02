@@ -132,7 +132,12 @@ void writeMeta(const std::string& base) {
 void PreviousChart::release() {
     if (!path.empty()) {
         std::string current;
-        if (readFile(path, current) && current == bytes) {
+#if defined(__linux__) && defined(F_SETLEASE) && defined(F_SETSIG)
+        if (!wefaxgal::noPendingWriter(path)) path.clear();
+#elif defined(__linux__)
+        path.clear();   // cannot check for a pending writer on this build
+#endif
+        if (!path.empty() && readFile(path, current) && current == bytes) {
             std::error_code ec;
             dect2::saveRemove(path, ec);
             dect2::saveRemove(path.parent_path(), ec);

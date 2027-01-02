@@ -53,12 +53,24 @@ static bool exercise(const fs::path& dir) {
 #endif
         dect2::SaveStream(first.file, std::ios::binary) << "edited";
         fs::path previous;
+#if defined(__linux__) && defined(F_SETLEASE) && defined(F_SETSIG)
+        dect2::SaveStream writer(target, std::ios::binary | std::ios::app);
+        if (!writer) return false;
+#endif
         if (!first.exchange(target, previous) || readBytes(target) != "edited") return false;
 #if !defined(__EMSCRIPTEN__)
 #if !defined(_WIN32)
         if (fs::status(target).permissions() != (fs::perms::owner_read | fs::perms::owner_write)) return false;
 #endif
-        if (previous.empty() || readBytes(previous) != original) return false;
+        if (previous.empty()) return false;
+        std::string expected = original;
+#if defined(__linux__) && defined(F_SETLEASE) && defined(F_SETSIG)
+        if (wefaxgal::noPendingWriter(previous)) return false;
+        writer << "late";
+        writer.close();
+        expected += "late";
+#endif
+        if (readBytes(previous) != expected) return false;
 #endif
     }
     StagedChart undo(dir);
